@@ -88,7 +88,6 @@ const fetchProvider = async (repoInfo: GitHubRepoInfo, path: string): Promise<Re
   const repo = `${repoInfo.owner}/${repoInfo.repo}`;
   const ref = `${repoInfo.ref}/${path}`;
   const primaryUrl = `https://raw.githubusercontent.com/${repo}/${ref}?t=${Date.now()}`;
-  const fallbackUrl = `https://cdn.jsdelivr.net/gh/${repo}@${ref}?t=${Date.now()}`;
 
   try {
     logger.debug(`Fetching from primary provider: ${primaryUrl}`);
@@ -103,6 +102,7 @@ const fetchProvider = async (repoInfo: GitHubRepoInfo, path: string): Promise<Re
     logger.warn('Primary provider fetch failed with an error. Trying mirror.', error);
   }
 
+  const fallbackUrl = `https://cdn.jsdelivr.net/gh/${repo}@${ref}?t=${Date.now()}`;
   logger.debug(`Fetching from mirror provider: ${fallbackUrl}`);
 
   return fetch(fallbackUrl, { cache: 'reload' });
@@ -185,18 +185,21 @@ export const loadAndExecuteExtension = async (
   const newlyRegisteredKeys: Array<string> = [];
   const errorLogs: Array<string> = [];
   const fetchedScripts: Record<string, string> = {};
+  const fetchErrors = new Map<string, string>();
   let successCount = 0;
+
+  const registerIngredient = <T>(definition: IngredientDefinition<T>, _namespace?: string): string => {
+    const registeredId = ingredientRegistry.register(definition, id);
+    newlyRegisteredKeys.push(registeredId);
+    return registeredId;
+  };
 
   const customBaratieApi = {
     ...window.Baratie,
     ingredient: new Proxy(window.Baratie.ingredient, {
       get(target, prop) {
         if (prop === 'register') {
-          return <T>(definition: IngredientDefinition<T>, _namespace?: string): string => {
-            const registeredId = ingredientRegistry.register(definition, id);
-            newlyRegisteredKeys.push(registeredId);
-            return registeredId;
-          };
+          return registerIngredient;
         }
         const value = Reflect.get(target, prop, target);
         return typeof value === 'function' ? value.bind(target) : value;
@@ -219,11 +222,12 @@ export const loadAndExecuteExtension = async (
           const response = await fetchProvider(repoInfo, entryPoint);
 
           if (!response.ok) {
-            throw new Error(`Fetch failed: ${response.statusText}`);
+            throw new Error(`Fetch failed: ${response.statusText || response.status}`);
           }
 
           fetchedScripts[entryPoint] = await response.text();
         } catch (error) {
+          fetchErrors.set(entryPoint, error instanceof Error ? error.message : String(error));
           logger.warn(`Failed to fetch script '${entryPoint}':`, error);
         } finally {
           incrementProgress();
@@ -244,7 +248,7 @@ export const loadAndExecuteExtension = async (
         const scriptContent = cachedScripts?.[entryPoint] || fetchedScripts[entryPoint];
 
         if (!scriptContent) {
-          throw new Error('Script content not found after fetch.');
+          throw new Error(fetchErrors.get(entryPoint) ?? 'Script content not found after fetch.');
         }
 
         executeScript(scriptContent, customBaratieApi);

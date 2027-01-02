@@ -33,11 +33,11 @@ export const useLongPress = (callback: () => void, { delay = 300, onStart, onEnd
   }, [onStart, onEnd]);
 
   const stop = useCallback((shouldCallOnEnd = true) => {
-    if (timeoutRef.current) {
+    if (timeoutRef.current !== null) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-    if (intervalRef.current) {
+    if (intervalRef.current !== null) {
       clearTimeout(intervalRef.current);
       intervalRef.current = null;
     }

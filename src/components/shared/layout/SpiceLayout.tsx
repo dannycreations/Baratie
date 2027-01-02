@@ -97,7 +97,7 @@ const SpiceRenderer = memo<SpiceRendererProps>(({ spice, value: rawValue, onSpic
       description={spice.description}
       direction={spice.type === 'boolean' ? 'row' : 'col'}
     >
-      {(id) => renderInput(id)}
+      {renderInput}
     </FormLayout>
   );
 });

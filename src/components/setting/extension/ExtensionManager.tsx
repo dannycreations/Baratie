@@ -66,17 +66,17 @@ const ExtensionManagerModal = memo<ExtensionManagerModalProps>(({ isOpen, pendin
   }, []);
 
   const handleToggleCategory = useCallback((modules: ReadonlyArray<GroupListItem>): void => {
-    const moduleEntries = modules.map((m) => m.id);
+    if (modules.length === 0) {
+      return;
+    }
     setSelectedEntries((prev) => {
       const newSet = new Set(prev);
-      const areAllSelected = modules.length > 0 && moduleEntries.every((entry) => newSet.has(entry));
-      if (areAllSelected) {
-        for (const entry of moduleEntries) {
-          newSet.delete(entry);
-        }
-      } else {
-        for (const entry of moduleEntries) {
-          newSet.add(entry);
+      const areAllSelected = modules.every((m) => newSet.has(m.id));
+      for (const m of modules) {
+        if (areAllSelected) {
+          newSet.delete(m.id);
+        } else {
+          newSet.add(m.id);
         }
       }
       return newSet;
@@ -95,9 +95,11 @@ const ExtensionManagerModal = memo<ExtensionManagerModalProps>(({ isOpen, pendin
   }, [installSelectedModules, manifestModules, onClose, pendingSelection.id, selectedEntries]);
 
   const handleClose = useCallback((): void => {
-    cancelPendingInstall();
+    if (!isLoading) {
+      cancelPendingInstall();
+    }
     onClose();
-  }, [cancelPendingInstall, onClose]);
+  }, [cancelPendingInstall, isLoading, onClose]);
 
   const renderItemPrefix = useCallback(
     (item: GroupListItem): JSX.Element => (

@@ -154,7 +154,7 @@ export const RecipePanel = memo((): JSX.Element => {
     );
   }, [ingredients, isDraggingIngredient, recipeItemHandlers]);
 
-  const listClass = cn('grow transition-colors duration-200', isDraggingIngredient && 'bg-surface-muted');
+  const listClass = cn('transition-colors duration-200', isDraggingIngredient && 'bg-surface-muted');
 
   return (
     <SectionLayout

@@ -57,6 +57,9 @@ export const useDropZone = <T, E extends HTMLElement>({
 
   const handleDragOver = useCallback(
     (event: DragEvent<E>): void => {
+      if (event.defaultPrevented) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
 

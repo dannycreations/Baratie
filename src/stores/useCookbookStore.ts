@@ -109,7 +109,7 @@ export const useCookbookStore = create<CookbookState>()((set, get) => ({
       return;
     }
 
-    const { result: content } = await errorHandler.attemptAsync<string>(() => {
+    const { result: content } = await errorHandler.attemptAsync(() => {
       return readFile(file, 'readAsText', 'File to String');
     }, 'File Read for Import');
     if (!content) {

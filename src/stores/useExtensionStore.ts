@@ -43,6 +43,7 @@ export interface ExtensionState {
 export const useExtensionStore = create<ExtensionState>()(
   subscribeWithSelector((set, get) => {
     const handlers = createListHandlers<ExtensionState, 'extensions', 'id', Extension>(set, 'extensions', 'id');
+    const isStillInstalled = (id: string): boolean => get().extensions.some((ext) => ext.id === id);
 
     return {
       extensions: [],
@@ -127,7 +128,7 @@ export const useExtensionStore = create<ExtensionState>()(
           }
 
           const loading = isCacheValid(ext.fetchedAt)
-            ? loadAndExecuteExtension(ext, () => get().extensions.some((item) => item.id === ext.id)).then((result) => {
+            ? loadAndExecuteExtension(ext, () => isStillInstalled(ext.id)).then((result) => {
                 if (result) {
                   handlers.upsert({ id: ext.id, ...result });
                 }
@@ -155,7 +156,7 @@ export const useExtensionStore = create<ExtensionState>()(
         const updatedExtension: Extension = { ...extension, status: 'loading', entry: [...selectedModules] };
         handlers.upsert(updatedExtension);
 
-        const result = await loadAndExecuteExtension(updatedExtension, () => get().extensions.some((ext) => ext.id === id), {
+        const result = await loadAndExecuteExtension(updatedExtension, () => isStillInstalled(id), {
           previousIngredients: extension.ingredients,
         });
         if (result) {
@@ -167,7 +168,7 @@ export const useExtensionStore = create<ExtensionState>()(
         const storeExtension = get().extensions.find((ext) => ext.id === id);
         const isNew = !storeExtension;
         const isRefreshing = options?.context === 'refresh' || (options?.context === 'add' && !isNew);
-        const isStillInstalled = (): boolean => get().extensions.some((ext) => ext.id === id);
+        const stillInstalled = (): boolean => isStillInstalled(id);
 
         logger.info(`${isRefreshing ? 'Refreshing' : 'Fetching'} extension: ${storeExtension?.name || id}`);
 
@@ -182,7 +183,7 @@ export const useExtensionStore = create<ExtensionState>()(
         try {
           const manifest = await fetchAndValidateManifest(repoInfo);
 
-          if (!isStillInstalled()) {
+          if (!stillInstalled()) {
             return;
           }
 
@@ -210,7 +211,7 @@ export const useExtensionStore = create<ExtensionState>()(
             ...(storeExtension?.ingredients !== undefined && { ingredients: storeExtension.ingredients }),
           };
 
-          const result = await loadAndExecuteExtension(extToLoad, isStillInstalled, {
+          const result = await loadAndExecuteExtension(extToLoad, stillInstalled, {
             repoInfo,
             previousIngredients: storeExtension?.ingredients,
             onProgress: options?.onProgress,
@@ -231,7 +232,7 @@ export const useExtensionStore = create<ExtensionState>()(
           });
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : String(error);
-          if (isStillInstalled()) {
+          if (stillInstalled()) {
             handlers.upsert({ id, status: 'error', errors: [errorMessage], name: storeExtension?.name || 'Error' });
           }
           logger.error(`Error refreshing extension ${id}:`, error);

@@ -23,7 +23,7 @@ export const useControlTimer = ({ callback, duration, active = true, restartKey 
 
   useEffect(() => {
     const clearTimer = (): void => {
-      if (timerIdRef.current) {
+      if (timerIdRef.current !== null) {
         clearTimeout(timerIdRef.current);
         timerIdRef.current = null;
       }

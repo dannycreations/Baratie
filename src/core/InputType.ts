@@ -74,7 +74,7 @@ export class InputType<T = unknown> {
         return this.castToString();
       default: {
         const unhandled = String(type);
-        return this.cloneValue(castFail<unknown>(this.value, unhandled, options));
+        return this.update(castFail<unknown>(this.value, unhandled, options));
       }
     }
   }
@@ -132,8 +132,8 @@ export class InputType<T = unknown> {
     const val = this.value;
     if (Array.isArray(val)) return this as unknown as InputType<ReadonlyArray<unknown>>;
     const parsed = this.tryParseJson();
-    if (Array.isArray(parsed)) return this.cloneValue(parsed);
-    return this.cloneValue(castFail<ReadonlyArray<unknown>>(val, 'array', options));
+    if (Array.isArray(parsed)) return this.update(parsed);
+    return this.update(castFail<ReadonlyArray<unknown>>(val, 'array', options));
   }
 
   private castToArrayBuffer(options?: Readonly<{ value?: unknown }>): InputType<ArrayBuffer> {
@@ -143,9 +143,9 @@ export class InputType<T = unknown> {
     try {
       const bytes = this.asUint8Array();
       const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? (bytes.buffer as ArrayBuffer) : bytes.slice().buffer;
-      return this.cloneValue(buffer);
+      return this.update(buffer);
     } catch {
-      return this.cloneValue(castFail<ArrayBuffer>(this.value, 'ArrayBuffer', options));
+      return this.update(castFail<ArrayBuffer>(this.value, 'ArrayBuffer', options));
     }
   }
 
@@ -153,22 +153,22 @@ export class InputType<T = unknown> {
     const val = this.value;
     try {
       const bytes = typeof val === 'string' ? textEncoder.encode(val) : this.asUint8Array();
-      return this.cloneValue(uint8ArrayToBase64(bytes));
+      return this.update(uint8ArrayToBase64(bytes));
     } catch {
-      return this.cloneValue(castFail<string>(val, 'Base64', options));
+      return this.update(castFail<string>(val, 'Base64', options));
     }
   }
 
   private castToBoolean(options?: Readonly<{ value?: unknown }>): InputType<boolean> {
     const val = this.value;
     if (typeof val === 'boolean') return this as unknown as InputType<boolean>;
-    if (!val) return this.cloneValue(false);
+    if (!val) return this.update(false);
 
     const str = String(val).trim().toLowerCase();
     const isTrue = str === 'true' || str === '1';
-    if (isTrue || str === 'false' || str === '0') return this.cloneValue(isTrue);
+    if (isTrue || str === 'false' || str === '0') return this.update(isTrue);
 
-    return this.cloneValue(castFail<boolean>(val, 'boolean', options));
+    return this.update(castFail<boolean>(val, 'boolean', options));
   }
 
   private castToByteArray(options?: Readonly<{ value?: unknown }>): InputType<Uint8Array> {
@@ -176,9 +176,9 @@ export class InputType<T = unknown> {
       return this as unknown as InputType<Uint8Array>;
     }
     try {
-      return this.cloneValue(this.asUint8Array());
+      return this.update(this.asUint8Array());
     } catch {
-      return this.cloneValue(castFail<Uint8Array>(this.value, 'Uint8Array', options));
+      return this.update(castFail<Uint8Array>(this.value, 'Uint8Array', options));
     }
   }
 
@@ -186,9 +186,9 @@ export class InputType<T = unknown> {
     const val = this.value;
     try {
       const bytes = typeof val === 'string' ? textEncoder.encode(val) : this.asUint8Array();
-      return this.cloneValue(uint8ArrayToHex(bytes));
+      return this.update(uint8ArrayToHex(bytes));
     } catch {
-      return this.cloneValue(castFail<string>(val, 'Hex', options));
+      return this.update(castFail<string>(val, 'Hex', options));
     }
   }
 
@@ -215,10 +215,10 @@ export class InputType<T = unknown> {
     }
 
     if (!Number.isFinite(num)) {
-      return this.cloneValue(castFail<number>(val, 'number', options));
+      return this.update(castFail<number>(val, 'number', options));
     }
 
-    return this.cloneValue(clamp(num, min, max));
+    return this.update(clamp(num, min, max));
   }
 
   private castToObject(options?: Readonly<{ value?: unknown }>): InputType<object> {
@@ -227,23 +227,23 @@ export class InputType<T = unknown> {
     }
     const parsed = this.tryParseJson();
     if (isObjectLike(parsed) && !Array.isArray(parsed)) {
-      return this.cloneValue(parsed);
+      return this.update(parsed);
     }
-    return this.cloneValue(castFail<object>(this.value, 'object', options));
+    return this.update(castFail<object>(this.value, 'object', options));
   }
 
   private castToString(): InputType<string> {
     const val = this.value;
     if (typeof val === 'string') return this as unknown as InputType<string>;
-    if (val instanceof Uint8Array) return this.cloneValue(toUtf8OrHex(val));
-    if (val instanceof ArrayBuffer) return this.cloneValue(toUtf8OrHex(new Uint8Array(val)));
+    if (val instanceof Uint8Array) return this.update(toUtf8OrHex(val));
+    if (val instanceof ArrayBuffer) return this.update(toUtf8OrHex(new Uint8Array(val)));
     if (isObjectLike(val)) {
       try {
         const str = JSON.stringify(val);
-        return this.cloneValue(str);
+        return this.update(str);
       } catch {}
     }
-    return this.cloneValue(val === null || val === undefined ? '' : String(val));
+    return this.update(val === null || val === undefined ? '' : String(val));
   }
 
   private tryParseJson(): unknown {
@@ -268,9 +268,5 @@ export class InputType<T = unknown> {
       return stringToUint8Array(this.value);
     }
     throw new Error('Not binary data');
-  }
-
-  private cloneValue<U>(newValue: U): InputType<U> {
-    return new InputType(newValue, this.panelControl, this.warningMessage);
   }
 }

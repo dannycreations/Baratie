@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { ICON_SIZES, MODAL_SHOW_MS } from '../../app/constants';
@@ -21,7 +21,13 @@ interface ModalProps {
 }
 
 export const Modal = ({ isOpen, onClose, onExited, title, children, headerActions, size = 'lg' }: ModalProps): JSX.Element | null => {
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [isClosing, setIsClosing] = useState(false);
+
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    setIsClosing(!isOpen);
+  }
 
   const backdropRef = useRef<HTMLDivElement>(null);
 
@@ -47,15 +53,6 @@ export const Modal = ({ isOpen, onClose, onExited, title, children, headerAction
     },
     [onClose],
   );
-
-  const prevIsOpen = useRef(isOpen);
-  useLayoutEffect(() => {
-    if (prevIsOpen.current === isOpen) {
-      return;
-    }
-    prevIsOpen.current = isOpen;
-    setIsClosing(!isOpen);
-  }, [isOpen]);
 
   useEffect(() => {
     if (!isClosing) {

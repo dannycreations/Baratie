@@ -62,7 +62,7 @@ const validateSingleSpice = (spice: Readonly<SpiceDefinition>, rawValue: unknown
       if (typeof rawValue === 'string') {
         return rawValue;
       }
-      return new InputType(rawValue).cast('string', { value: spice.value }).value;
+      return new InputType(rawValue).cast('string').value;
   }
 };
 

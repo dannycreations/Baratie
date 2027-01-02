@@ -199,9 +199,21 @@ useIngredientStore.subscribe(
       return;
     }
 
-    const updatedIngredients = ingredients.filter((ing) => !!ingredientRegistry.get(ing.ingredientId));
+    let updatedIngredients: Array<IngredientItem> | null = null;
+    for (let i = 0; i < ingredients.length; i++) {
+      const ing = ingredients[i];
+      if (!ingredientRegistry.get(ing.ingredientId)) {
+        if (!updatedIngredients) {
+          updatedIngredients = ingredients.slice(0, i);
+        }
+        continue;
+      }
+      if (updatedIngredients) {
+        updatedIngredients.push(ing);
+      }
+    }
 
-    if (updatedIngredients.length >= ingredients.length) {
+    if (!updatedIngredients) {
       return;
     }
 

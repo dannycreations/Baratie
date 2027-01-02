@@ -1,5 +1,5 @@
 import { DownloadCloud, Save, UploadCloud } from 'lucide-react';
-import { memo, useCallback, useRef } from 'react';
+import { memo, useCallback, useState } from 'react';
 
 import { ICON_SIZES } from '../../app/constants';
 import { useCookbookStore } from '../../stores/useCookbookStore';
@@ -81,13 +81,13 @@ export const CookbookPanel = memo((): JSX.Element => {
   const cookbookMode = useModalStore((state) => (state.currentModal?.type === 'cookbook' ? state.currentModal.props.mode : null));
   const closeModal = useModalStore((state) => state.closeModal);
 
-  const activeModeRef = useRef<'save' | 'load'>('load');
+  const [lastMode, setLastMode] = useState<'save' | 'load'>('load');
 
   const isModalOpen = cookbookMode !== null;
-  if (cookbookMode !== null) {
-    activeModeRef.current = cookbookMode;
+  if (cookbookMode !== null && cookbookMode !== lastMode) {
+    setLastMode(cookbookMode);
   }
-  const activeMode = activeModeRef.current;
+  const activeMode = cookbookMode ?? lastMode;
 
   const title = activeMode === 'save' ? 'Add to Cookbook' : 'Open from Cookbook';
   const headerActions = activeMode === 'save' ? <SaveHeaderActions onClose={closeModal} /> : <LoadHeaderActions />;

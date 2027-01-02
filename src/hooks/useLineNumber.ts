@@ -1,12 +1,9 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 
-import type { RefObject } from 'react';
-
 interface LineNumberProps {
   readonly value: string;
   readonly scrollTop: number;
-  readonly showLineNumbers: boolean;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly textarea: HTMLTextAreaElement | null;
 }
 
 interface VirtualItem {
@@ -65,20 +62,24 @@ const findStartLogicalLineIndex = (prefixSum: ReadonlyArray<number>, targetVisua
 };
 
 export const selectVisibleLineItems = (prefixSum: ReadonlyArray<number>, startIndex: number, endIndex: number): Array<VirtualItem> => {
+  if (startIndex >= endIndex || prefixSum.length === 0) {
+    return [];
+  }
+
   const visibleItems: Array<VirtualItem> = [];
   const startLogicalIndex = findStartLogicalLineIndex(prefixSum, startIndex + 1);
   let currentVisualLine = startLogicalIndex > 0 ? prefixSum[startLogicalIndex - 1] : 0;
 
   for (let logicalIndex = startLogicalIndex; logicalIndex < prefixSum.length; logicalIndex++) {
     const lineEnd = prefixSum[logicalIndex];
+    const visibleStart = Math.max(currentVisualLine, startIndex);
+    const visibleEnd = Math.min(lineEnd, endIndex);
 
-    for (let visualIndex = currentVisualLine; visualIndex < lineEnd; visualIndex++) {
-      if (visualIndex >= startIndex && visualIndex < endIndex) {
-        visibleItems.push({
-          key: visualIndex,
-          number: visualIndex === currentVisualLine ? logicalIndex + 1 : null,
-        });
-      }
+    for (let visualIndex = visibleStart; visualIndex < visibleEnd; visualIndex++) {
+      visibleItems.push({
+        key: visualIndex,
+        number: visualIndex === currentVisualLine ? logicalIndex + 1 : null,
+      });
     }
 
     if (lineEnd >= endIndex) {
@@ -114,12 +115,11 @@ const computeVisualLinePrefixSum = (value: string, maxLineChars: number): Array<
   return prefixSum;
 };
 
-export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }: LineNumberProps): VirtualResult => {
+export const useLineNumber = ({ textarea, value, scrollTop }: LineNumberProps): VirtualResult => {
   const [metrics, setMetrics] = useState<TextareaMetrics | null>(null);
 
   useLayoutEffect(() => {
-    const textarea = textareaRef.current;
-    if (!showLineNumbers || !textarea) {
+    if (!textarea) {
       return;
     }
 
@@ -167,21 +167,21 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
       cancelled = true;
       resizeObserver.disconnect();
     };
-  }, [showLineNumbers, textareaRef]);
+  }, [textarea]);
 
   const hasMetrics = metrics !== null;
   const maxLineChars = metrics && metrics.charWidth > 0 ? Math.floor(metrics.contentWidth / metrics.charWidth) : 0;
 
   const visualLinePrefixSum = useMemo((): ReadonlyArray<number> => {
-    if (!showLineNumbers || !hasMetrics) {
+    if (!hasMetrics) {
       return [];
     }
 
     return computeVisualLinePrefixSum(value, maxLineChars);
-  }, [showLineNumbers, hasMetrics, maxLineChars, value]);
+  }, [hasMetrics, maxLineChars, value]);
 
   return useMemo((): VirtualResult => {
-    if (!showLineNumbers || !metrics || metrics.lineHeight === 0) {
+    if (!metrics || metrics.lineHeight === 0) {
       return EMPTY_RESULT;
     }
 
@@ -196,5 +196,5 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
       paddingBottom: Math.max(0, (totalVisualLines - endIndex) * lineHeight),
       visibleItems: startIndex < endIndex ? selectVisibleLineItems(visualLinePrefixSum, startIndex, endIndex) : [],
     };
-  }, [showLineNumbers, metrics, scrollTop, visualLinePrefixSum]);
+  }, [metrics, scrollTop, visualLinePrefixSum]);
 };

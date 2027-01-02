@@ -333,14 +333,17 @@ export class Kitchen {
           .catch((error) => this.toErrorRunResult(error));
       }
 
-      return this.toIngredientRunResult(def.name, data, result);
+      return {
+        nextData: new InputType(`Error: Ingredient '${def.name}' returned an invalid result type.`),
+        status: 'error',
+      };
     } catch (error) {
       return this.toErrorRunResult(error);
     }
   }
 
   private clearScheduledCook(logMessage?: string): void {
-    if (!this.timeoutId) return;
+    if (this.timeoutId === null) return;
 
     clearTimeout(this.timeoutId);
     this.timeoutId = null;

@@ -49,15 +49,23 @@ export const useFavoriteStore = create<FavoriteState>()(
 useIngredientStore.subscribe(
   (state) => state.registryVersion,
   () => {
-    const { favorites, setFavorites } = useFavoriteStore.getState();
+    const { favorites } = useFavoriteStore.getState();
     if (favorites.size === 0) {
       return;
     }
 
-    const existingIds = ingredientRegistry.filterExisting([...favorites]);
+    let validFavorites: Set<string> | null = null;
+    for (const id of favorites) {
+      if (!ingredientRegistry.get(id)) {
+        if (!validFavorites) {
+          validFavorites = new Set(favorites);
+        }
+        validFavorites.delete(id);
+      }
+    }
 
-    if (existingIds.length < favorites.size) {
-      setFavorites(existingIds);
+    if (validFavorites) {
+      useFavoriteStore.setState({ favorites: validFavorites });
     }
   },
 );

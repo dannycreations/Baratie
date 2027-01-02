@@ -214,25 +214,23 @@ export const IngredientPanel = memo((): JSX.Element => {
     >
       <div className="flex-col-gap-2 h-full text-content-tertiary" {...recipeDropZoneProps}>
         {isDragOverRecipe && <DropZoneLayout mode="overlay" text="Drop to Remove from Recipe" variant="remove" />}
-        <div className="flex-col-gap-2 h-full">
-          <StringInput
-            id="ingredient-search"
-            type="search"
-            showClearButton
-            value={query}
-            placeholder="Search Ingredients..."
-            onChange={onQueryChange}
-            onClear={onClear}
+        <StringInput
+          id="ingredient-search"
+          type="search"
+          showClearButton
+          value={query}
+          placeholder="Search Ingredients..."
+          onChange={onQueryChange}
+          onClear={onClear}
+        />
+        <ScrollArea className="flex-1-overflow-auto">
+          <GroupListLayout
+            query={deferredQuery}
+            itemsByCategory={filteredIngredients}
+            renderItemActions={renderItemActions}
+            onItemDragStart={handleItemDragStart}
           />
-          <ScrollArea className="flex-1-overflow-auto">
-            <GroupListLayout
-              query={deferredQuery}
-              itemsByCategory={filteredIngredients}
-              renderItemActions={renderItemActions}
-              onItemDragStart={handleItemDragStart}
-            />
-          </ScrollArea>
-        </div>
+        </ScrollArea>
       </div>
       <IngredientManager />
     </SectionLayout>

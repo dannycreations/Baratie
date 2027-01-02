@@ -127,7 +127,7 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
   const handleFileRead = useCallback(async (file: File): Promise<void> => {
     const operationId = ++importOperationRef.current;
 
-    const { result: buffer, error } = await errorHandler.attemptAsync<ArrayBuffer>(() => {
+    const { result: buffer, error } = await errorHandler.attemptAsync(() => {
       return readFile(file, 'readAsArrayBuffer', 'File to ArrayBuffer');
     }, `Read File: ${file.name}`);
 
@@ -140,6 +140,7 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
   }, []);
 
   const handleClearInput = useCallback((): void => {
+    importOperationRef.current++;
     useKitchenStore.getState().setInputData('');
     inputRef.current?.focus();
   }, []);

@@ -141,13 +141,13 @@ export const RecipeItem = memo<RecipeItemProps>(({ ingredientItem, handlers }): 
     [ingredientItem.id, updateSpice],
   );
 
-  const handleEditToggleCallback = useCallback(() => {
+  const handleEditToggle = useCallback(() => {
     if (!isSpiceInInput) {
       toggleEditingId(ingredientItem.id);
     }
   }, [isSpiceInInput, toggleEditingId, ingredientItem.id]);
 
-  const handleTogglePauseCallback = useCallback(() => toggleIngredientPause(ingredientItem.id), [ingredientItem.id, toggleIngredientPause]);
+  const handleTogglePause = useCallback(() => toggleIngredientPause(ingredientItem.id), [ingredientItem.id, toggleIngredientPause]);
   const handleDragStart = useCallback((event: DragEvent<HTMLElement>) => onDragStart(event, ingredientItem), [onDragStart, ingredientItem]);
   const handleDragOver = useCallback((event: DragEvent<HTMLElement>) => onDragOver(event, ingredientItem.id), [onDragOver, ingredientItem.id]);
 
@@ -196,8 +196,8 @@ export const RecipeItem = memo<RecipeItemProps>(({ ingredientItem, handlers }): 
             hasSpices={hasSpices}
             isEditorVisible={isEditorVisible}
             settingsTooltip={settingsTooltip}
-            onTogglePause={handleTogglePauseCallback}
-            onEditToggle={handleEditToggleCallback}
+            onTogglePause={handleTogglePause}
+            onEditToggle={handleEditToggle}
             onRemove={handleRemove}
           />
         </div>

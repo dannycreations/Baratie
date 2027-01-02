@@ -63,10 +63,10 @@ export const CookbookLoad = memo<CookbookLoadProps>(({ isModalOpen, onClose }): 
         icon={totalRecipes === 0 ? <Save size={ICON_SIZES.LG} /> : undefined}
         title={totalRecipes > 0 ? 'No Matches Found' : 'Cookbook is Empty'}
       >
-        {totalRecipes === 0 ? 'Build a recipe and save it to your cookbook!' : `No recipes found for "${query}".`}
+        {totalRecipes === 0 ? 'Build a recipe and save it to your cookbook!' : `No recipes found for "${deferredQuery}".`}
       </EmptyView>
     );
-  }, [filteredRecipes, deleteRecipe, handleLoad, deferredQuery, query, totalRecipes]);
+  }, [filteredRecipes, deleteRecipe, handleLoad, deferredQuery, totalRecipes]);
 
   return (
     <div className="flex-col-gap-2 h-full">

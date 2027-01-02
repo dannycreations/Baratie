@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDropZone } from '../../../hooks/useDropZone';
 import { OVERSCAN_LINES, useLineNumber } from '../../../hooks/useLineNumber';
@@ -11,22 +11,33 @@ const canAcceptFile = (dt: DataTransfer): boolean => dt.types.includes('Files');
 const extractFirstFile = (dt: DataTransfer): File | undefined => dt.files?.[0];
 const SCROLL_UPDATE_ROW_THRESHOLD = OVERSCAN_LINES / 2;
 
+const scrollToBottom = (element: HTMLTextAreaElement): void => {
+  if (element.scrollHeight > element.clientHeight) {
+    element.scrollTop = element.scrollHeight;
+  }
+};
+
 interface LineNumberGutterProps {
   readonly value: string;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly textarea: HTMLTextAreaElement | null;
 }
 
-const LineNumberGutter = memo<LineNumberGutterProps>(({ value, textareaRef }): JSX.Element => {
+const LineNumberGutter = memo<LineNumberGutterProps>(({ value, textarea }): JSX.Element => {
   const lineNumbersRef = useRef<HTMLDivElement>(null);
   const lastScrollRowRef = useRef(0);
   const lineHeightRef = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
 
-  const virtualizedLines = useLineNumber({ value, showLineNumbers: true, textareaRef, scrollTop });
-  lineHeightRef.current = virtualizedLines.lineHeight;
+  const virtualizedLines = useLineNumber({ value, textarea, scrollTop });
+
+  useLayoutEffect(() => {
+    lineHeightRef.current = virtualizedLines.lineHeight;
+    if (textarea && lineNumbersRef.current) {
+      lineNumbersRef.current.scrollTop = textarea.scrollTop;
+    }
+  }, [textarea, virtualizedLines]);
 
   useEffect(() => {
-    const textarea = textareaRef.current;
     if (!textarea) {
       return;
     }
@@ -58,7 +69,7 @@ const LineNumberGutter = memo<LineNumberGutterProps>(({ value, textareaRef }): J
 
     textarea.addEventListener('scroll', handleScroll, { passive: true });
     return () => textarea.removeEventListener('scroll', handleScroll);
-  }, [textareaRef]);
+  }, [textarea]);
 
   return (
     <div ref={lineNumbersRef} className="input-textarea-gutter">
@@ -101,8 +112,29 @@ export const TextareaInput = memo<TextareaInputProps>(
     id,
     textareaRef: externalRef,
   }): JSX.Element => {
-    const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
-    const textareaRef = externalRef || internalTextareaRef;
+    const [textareaEl, setTextareaEl] = useState<HTMLTextAreaElement | null>(null);
+    const snapRafRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (snapRafRef.current !== null) {
+          cancelAnimationFrame(snapRafRef.current);
+          snapRafRef.current = null;
+        }
+      };
+    }, []);
+
+    const setTextareaRef = useCallback(
+      (node: HTMLTextAreaElement | null): void => {
+        if (externalRef) {
+          externalRef.current = node;
+        }
+        if (showLineNumbers) {
+          setTextareaEl(node);
+        }
+      },
+      [externalRef, showLineNumbers],
+    );
 
     const { isDragOver, dropZoneProps } = useDropZone<File, HTMLDivElement>({
       disabled: disabled || !onFileDrop,
@@ -113,16 +145,31 @@ export const TextareaInput = memo<TextareaInputProps>(
 
     const handleChange = useCallback(
       (event: ChangeEvent<HTMLTextAreaElement>): void => {
-        onChange?.(event.target.value);
+        const target = event.target;
+        onChange?.(target.value);
+
+        const isDelete = event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType.startsWith('delete');
+        if (isDelete || target.selectionEnd !== target.value.length) {
+          return;
+        }
+
+        scrollToBottom(target);
+
+        if (snapRafRef.current === null) {
+          snapRafRef.current = requestAnimationFrame(() => {
+            snapRafRef.current = null;
+            scrollToBottom(target);
+          });
+        }
       },
       [onChange],
     );
 
     return (
       <div className={cn('input-textarea-container', disabled && 'opacity-50', wrapperClasses)} {...(onFileDrop ? dropZoneProps : undefined)}>
-        {showLineNumbers && <LineNumberGutter value={value} textareaRef={textareaRef} />}
+        {showLineNumbers && <LineNumberGutter value={value} textarea={textareaEl} />}
         <textarea
-          ref={textareaRef}
+          ref={setTextareaRef}
           id={id}
           value={value}
           className="input-textarea-element"

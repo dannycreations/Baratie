@@ -3,31 +3,43 @@ import { isObjectLike } from './objectUtil';
 
 const REDACTION_PATTERN = /[a-zA-Z0-9+/=]{30,}/g;
 
-export const createErrorObject = (error: Error): Record<string, unknown> => {
-  const errorObject: Record<string, unknown> = {
-    message: error.message,
-    name: error.name,
-  };
+export const createErrorObject = (error: Error, seen: Set<Error> = new Set()): Record<string, unknown> => {
+  if (seen.has(error)) {
+    return {
+      message: '[Circular]',
+      name: error.name,
+    };
+  }
 
-  if (error instanceof AppError) {
-    if (error.context) {
-      errorObject.context = error.context;
+  seen.add(error);
+  try {
+    const errorObject: Record<string, unknown> = {
+      message: error.message,
+      name: error.name,
+    };
+
+    if (error instanceof AppError) {
+      if (error.context) {
+        errorObject.context = error.context;
+      }
+      if (error.userMessage) {
+        errorObject.userMessage = error.userMessage;
+      }
     }
-    if (error.userMessage) {
-      errorObject.userMessage = error.userMessage;
+
+    if ('cause' in error && error.cause) {
+      const cause = error.cause;
+      errorObject.cause = cause instanceof Error ? createErrorObject(cause, seen) : String(cause);
     }
-  }
 
-  if ('cause' in error && error.cause) {
-    const cause = error.cause;
-    errorObject.cause = cause instanceof Error ? createErrorObject(cause) : String(cause);
-  }
+    if (error.stack) {
+      errorObject.stack = splitLines(error.stack);
+    }
 
-  if (error.stack) {
-    errorObject.stack = splitLines(error.stack);
+    return errorObject;
+  } finally {
+    seen.delete(error);
   }
-
-  return errorObject;
 };
 
 export const splitLines = (text: string): string[] => {

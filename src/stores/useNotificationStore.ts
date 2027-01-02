@@ -22,7 +22,7 @@ interface NotificationState {
 }
 
 const getDedupeKey = (notification: Readonly<Pick<NotificationMessage, 'type' | 'title' | 'message'>>): string => {
-  return [notification.type, notification.title || '', notification.message].join('|');
+  return `${notification.type}\0${notification.title || ''}\0${notification.message}`;
 };
 
 export const useNotificationStore = create<NotificationState>()((set) => ({

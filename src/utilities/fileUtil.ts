@@ -1,9 +1,11 @@
 import { errorHandler } from '../app/container';
 import { AppError } from '../core/ErrorHandler';
 
-export const readFile = async <T>(file: Readonly<File>, readMethod: 'readAsText' | 'readAsArrayBuffer', context: string): Promise<T> => {
+export async function readFile(file: Readonly<File>, readMethod: 'readAsText', context: string): Promise<string>;
+export async function readFile(file: Readonly<File>, readMethod: 'readAsArrayBuffer', context: string): Promise<ArrayBuffer>;
+export async function readFile(file: Readonly<File>, readMethod: 'readAsText' | 'readAsArrayBuffer', context: string): Promise<string | ArrayBuffer> {
   try {
-    return (readMethod === 'readAsText' ? await file.text() : await file.arrayBuffer()) as T;
+    return readMethod === 'readAsText' ? await file.text() : await file.arrayBuffer();
   } catch (error) {
     throw new AppError(
       `File read error (${readMethod}): ${error instanceof Error ? error.message : String(error)}`,
@@ -12,7 +14,7 @@ export const readFile = async <T>(file: Readonly<File>, readMethod: 'readAsText'
       error,
     );
   }
-};
+}
 
 export const sanitizeFileName = (name: string, fallbackName = 'file'): string => {
   const MAX_BASENAME_LENGTH = 200;

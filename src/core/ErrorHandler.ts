@@ -41,7 +41,7 @@ export class ErrorHandler {
       return;
     }
 
-    const error = new AppError(techMessage, context, options.genericMessage ?? options.defaultMessage);
+    const error = new AppError(techMessage, context, options.genericMessage ?? options.defaultMessage ?? ErrorHandler.DEFAULT_MESSAGE);
     this.handle(error, undefined, options);
     throw error;
   }

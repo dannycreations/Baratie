@@ -36,13 +36,30 @@ export const useIngredientStore = create<IngredientState>()(
 
         const allCategories = ingredientRegistry.getAllCategories();
 
-        const validCategories = [...disabledCategories].filter((c) => allCategories.has(c));
-        const validIngredients = ingredientRegistry.filterExisting([...disabledIngredients]);
+        let validCategories: Set<string> | null = null;
+        for (const category of disabledCategories) {
+          if (!allCategories.has(category)) {
+            if (!validCategories) {
+              validCategories = new Set(disabledCategories);
+            }
+            validCategories.delete(category);
+          }
+        }
 
-        if (validCategories.length !== disabledCategories.size || validIngredients.length !== disabledIngredients.size) {
+        let validIngredients: Set<string> | null = null;
+        for (const id of disabledIngredients) {
+          if (!ingredientRegistry.get(id)) {
+            if (!validIngredients) {
+              validIngredients = new Set(disabledIngredients);
+            }
+            validIngredients.delete(id);
+          }
+        }
+
+        if (validCategories || validIngredients) {
           set({
-            disabledCategories: new Set(validCategories),
-            disabledIngredients: new Set(validIngredients),
+            ...(validCategories && { disabledCategories: validCategories }),
+            ...(validIngredients && { disabledIngredients: validIngredients }),
           });
         }
       },
