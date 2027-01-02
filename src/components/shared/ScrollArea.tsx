@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { JSX, ReactNode } from 'react';
 
@@ -8,12 +8,7 @@ interface OverflowStatus {
   readonly hasOverflowY: boolean;
 }
 
-const isTouchDevice = (): boolean => {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-  return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-};
+const IS_TOUCH_DEVICE = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 const INITIAL_STATUS: OverflowStatus = {
   hasOverflowX: false,
@@ -26,16 +21,12 @@ interface ScrollAreaProps {
 }
 
 export const ScrollArea = ({ children, className }: ScrollAreaProps): JSX.Element => {
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<OverflowStatus>(INITIAL_STATUS);
 
-  const ref = useCallback((node: HTMLDivElement | null) => {
-    setElement(node);
-  }, []);
-
   useLayoutEffect(() => {
-    if (!element) {
-      setStatus(INITIAL_STATUS);
+    const element = ref.current;
+    if (IS_TOUCH_DEVICE || !element) {
       return;
     }
 
@@ -71,26 +62,18 @@ export const ScrollArea = ({ children, className }: ScrollAreaProps): JSX.Elemen
       }
       resizeObserver.disconnect();
     };
-  }, [element]);
+  }, []);
 
-  const overflowClasses = useMemo(() => {
-    if (isTouchDevice()) {
-      return 'scrollbar-hidden';
-    }
-
-    const classParts: string[] = [];
-    if (status.hasOverflowY && !status.hasOverflowX) {
-      classParts.push('overflow-x-hidden');
-    } else if (status.hasOverflowX && !status.hasOverflowY) {
-      classParts.push('overflow-y-hidden');
-    }
-
-    if (status.hasOverflowY) {
-      classParts.push('pr-1');
-    }
-
-    return classParts.join(' ');
-  }, [status.hasOverflowX, status.hasOverflowY]);
+  let overflowClasses = '';
+  if (IS_TOUCH_DEVICE) {
+    overflowClasses = 'scrollbar-hidden';
+  } else if (status.hasOverflowY && !status.hasOverflowX) {
+    overflowClasses = 'overflow-x-hidden pr-1';
+  } else if (status.hasOverflowX && !status.hasOverflowY) {
+    overflowClasses = 'overflow-y-hidden';
+  } else if (status.hasOverflowY) {
+    overflowClasses = 'pr-1';
+  }
 
   return (
     <div ref={ref} className={cn(className, overflowClasses)}>

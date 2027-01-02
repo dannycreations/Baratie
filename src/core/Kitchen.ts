@@ -2,6 +2,7 @@ import { KEY_REPEAT_STEP } from '../app/constants';
 import { errorHandler, ingredientRegistry, logger } from '../app/container';
 import { useKitchenStore } from '../stores/useKitchenStore';
 import { useRecipeStore } from '../stores/useRecipeStore';
+import { isObjectLike } from '../utilities/objectUtil';
 import { AppError } from './ErrorHandler';
 import { InputType } from './InputType';
 
@@ -27,14 +28,14 @@ interface RecipeLoopState {
   localWarnings: Record<string, string | null>;
 }
 
-const pairsEqual = <T>(a: ReadonlyArray<T>, b: ReadonlyArray<T>): boolean => a[0] === b[0] && a[1] === b[1];
-
 interface IngredientRunResult {
   readonly nextData: InputType;
   readonly status: CookingStatusType;
   readonly panelInstruction?: PanelControlConfig;
   readonly warningMessage?: string | null;
 }
+
+const isPromiseLike = (value: unknown): value is PromiseLike<InputType> => isObjectLike(value) && typeof value.then === 'function';
 
 export class Kitchen {
   private isCooking = false;
@@ -51,12 +52,26 @@ export class Kitchen {
       this.cook();
     };
 
-    const unsubscribeKitchen = useKitchenStore.subscribe((state) => [state.inputData, state.isBatchingUpdates] as const, cookIfEnabled, {
-      equalityFn: pairsEqual,
+    let prevInput = useKitchenStore.getState().inputData;
+    let prevBatching = useKitchenStore.getState().isBatchingUpdates;
+    const unsubscribeKitchen = useKitchenStore.subscribe((state) => {
+      if (state.inputData === prevInput && state.isBatchingUpdates === prevBatching) {
+        return;
+      }
+      prevInput = state.inputData;
+      prevBatching = state.isBatchingUpdates;
+      cookIfEnabled();
     });
 
-    const unsubscribeRecipe = useRecipeStore.subscribe((state) => [state.ingredients, state.pausedIngredientIds] as const, cookIfEnabled, {
-      equalityFn: pairsEqual,
+    let prevIngredients = useRecipeStore.getState().ingredients;
+    let prevPaused = useRecipeStore.getState().pausedIngredientIds;
+    const unsubscribeRecipe = useRecipeStore.subscribe((state) => {
+      if (state.ingredients === prevIngredients && state.pausedIngredientIds === prevPaused) {
+        return;
+      }
+      prevIngredients = state.ingredients;
+      prevPaused = state.pausedIngredientIds;
+      cookIfEnabled();
     });
 
     if (useKitchenStore.getState().isAutoCookEnabled) {
@@ -84,14 +99,29 @@ export class Kitchen {
     const inputData = kitchenState.inputData;
 
     if (recipe.length === 0) {
-      useKitchenStore.setState({
-        ingredientStatuses: {},
-        ingredientWarnings: {},
-        inputPanelConfig: null,
-        inputPanelId: null,
-        outputData: inputData,
-        outputPanelConfig: null,
-      });
+      if (this.intervalMs > 0) {
+        this.setCookingInterval(0);
+      }
+
+      const hasStaleState =
+        kitchenState.inputPanelConfig !== null ||
+        kitchenState.inputPanelId !== null ||
+        kitchenState.outputPanelConfig !== null ||
+        Object.keys(kitchenState.ingredientStatuses).length > 0 ||
+        Object.keys(kitchenState.ingredientWarnings).length > 0;
+
+      if (hasStaleState) {
+        useKitchenStore.setState({
+          ingredientStatuses: {},
+          ingredientWarnings: {},
+          inputPanelConfig: null,
+          inputPanelId: null,
+          outputData: inputData,
+          outputPanelConfig: null,
+        });
+      } else if (kitchenState.outputData !== inputData) {
+        useKitchenStore.setState({ outputData: inputData });
+      }
       return;
     }
 
@@ -114,17 +144,18 @@ export class Kitchen {
         outputPanelConfig: loop.lastOutputConfig,
       });
 
-      const hasIntervalSetter = recipe.some((ing) => ing.name === KEY_REPEAT_STEP);
-      if (!hasIntervalSetter && this.intervalMs > 0) {
+      if (this.intervalMs > 0 && !recipe.some((ing) => ing.name === KEY_REPEAT_STEP)) {
         this.setCookingInterval(0);
       }
     } catch (error) {
       logger.error('Error during automatic cook execution:', error);
     } finally {
-      this.scheduleNextCook();
       this.isCooking = false;
       if (this.hasPendingCook) {
-        this.cook();
+        this.hasPendingCook = false;
+        void this.cook();
+      } else {
+        this.scheduleNextCook();
       }
     }
   }
@@ -160,17 +191,19 @@ export class Kitchen {
   public async executeSubRecipe(recipe: ReadonlyArray<IngredientItem>, initialInput: string, context?: Partial<IngredientContext>): Promise<string> {
     let cookedData: InputType = new InputType(initialInput);
 
-    for (const [index, ingredient] of recipe.entries()) {
+    for (let index = 0; index < recipe.length; index++) {
+      const ingredient = recipe[index];
       const definition = ingredientRegistry.get(ingredient.ingredientId);
       errorHandler.assert(definition, `Definition for '${ingredient.name}' not found during sub-recipe execution.`);
 
-      const res = await this.runIngredient(ingredient, definition, cookedData, recipe, index, initialInput, {
+      const rawRes = this.runIngredient(ingredient, definition, cookedData, recipe, index, initialInput, {
+        ...context,
         currentIndex: index,
         ingredient,
         initialInput,
         recipe,
-        ...context,
       });
+      const res = rawRes instanceof Promise ? await rawRes : rawRes;
 
       if (res.status === 'error') {
         throw new AppError(res.nextData.cast('string').value, 'Sub-recipe Execution');
@@ -246,7 +279,8 @@ export class Kitchen {
         break;
       }
 
-      const res = await this.runIngredient(ing, def, state.cookedData, recipe, i, init);
+      const rawRes = this.runIngredient(ing, def, state.cookedData, recipe, i, init);
+      const res = rawRes instanceof Promise ? await rawRes : rawRes;
       this.updateLoopStateFromResult(state, res, ing.id);
 
       if (state.globalError) {
@@ -256,7 +290,32 @@ export class Kitchen {
     return state;
   }
 
-  private async runIngredient(
+  private toIngredientRunResult(defName: string, data: InputType, result: unknown): IngredientRunResult {
+    if (!(result instanceof InputType)) {
+      throw new Error(`Ingredient '${defName}' returned an invalid result type.`);
+    }
+
+    if (result.warningMessage !== undefined) {
+      return {
+        nextData: data,
+        status: 'warning',
+        warningMessage: result.warningMessage,
+      };
+    }
+
+    return {
+      status: 'success',
+      nextData: result,
+      panelInstruction: result.panelControl,
+    };
+  }
+
+  private toErrorRunResult(error: unknown): IngredientRunResult {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { nextData: new InputType(`Error: ${msg}`), status: 'error' };
+  }
+
+  private runIngredient(
     ing: IngredientItem,
     def: IngredientDefinition,
     data: InputType,
@@ -264,31 +323,24 @@ export class Kitchen {
     idx: number,
     init: string,
     providedCtx?: IngredientContext,
-  ): Promise<IngredientRunResult> {
+  ): IngredientRunResult | Promise<IngredientRunResult> {
     const ctx = providedCtx ?? { currentIndex: idx, ingredient: ing, initialInput: init, recipe };
     try {
-      const result = await def.run(data, ing.spices, ctx);
+      const result = def.run(data, ing.spices, ctx);
 
-      if (!(result instanceof InputType)) {
-        throw new Error(`Ingredient '${def.name}' returned an invalid result type.`);
+      if (result instanceof InputType) {
+        return this.toIngredientRunResult(def.name, data, result);
       }
 
-      if (result.warningMessage !== undefined) {
-        return {
-          nextData: data,
-          status: 'warning',
-          warningMessage: result.warningMessage,
-        };
+      if (isPromiseLike(result)) {
+        return Promise.resolve(result)
+          .then((resolved) => this.toIngredientRunResult(def.name, data, resolved))
+          .catch((error) => this.toErrorRunResult(error));
       }
 
-      return {
-        status: 'success',
-        nextData: result,
-        panelInstruction: result.panelControl,
-      };
+      return this.toIngredientRunResult(def.name, data, result);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      return { nextData: new InputType(`Error: ${msg}`), status: 'error' };
+      return this.toErrorRunResult(error);
     }
   }
 

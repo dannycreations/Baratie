@@ -29,16 +29,10 @@ export const NumberInput = memo<NumberInputProps>(
 
     useEffect(() => {
       if (valueRef.current !== value) {
-        setInternalValue(String(value));
         valueRef.current = value;
-        return;
-      }
-
-      if (internalValue !== '' && internalValue !== '-' && value !== parseFloat(internalValue)) {
         setInternalValue(String(value));
       }
-      valueRef.current = value;
-    }, [value, internalValue]);
+    }, [value]);
 
     const handleInputChange = useCallback(
       (event: ChangeEvent<HTMLInputElement>): void => {

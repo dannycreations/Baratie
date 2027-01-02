@@ -34,6 +34,7 @@ export const MODAL_SHOW_MS = 200;
 export const LOADING_EXIT_MS = 300;
 export const NOTIFICATION_EXIT_MS = 400;
 export const NOTIFICATION_SHOW_MS = 5000;
+export const ERROR_NOTIFICATION_SHOW_MS = 7000;
 
 export const ICON_SIZES = {
   XXS: 14,

@@ -1,10 +1,9 @@
 import { create } from 'zustand';
 
-import { STORAGE_COOKBOOK } from '../app/constants';
+import { ERROR_NOTIFICATION_SHOW_MS, STORAGE_COOKBOOK } from '../app/constants';
 import { errorHandler, logger, storage } from '../app/container';
 import { computeInitialRecipeName, processAndSanitizeRecipes } from '../helpers/cookbookHelper';
 import { readFile, sanitizeFileName, triggerDownload } from '../utilities/fileUtil';
-import { createListHandlers } from '../utilities/storeUtil';
 import { useModalStore } from './useModalStore';
 import { useNotificationStore } from './useNotificationStore';
 import { useRecipeStore } from './useRecipeStore';
@@ -32,259 +31,265 @@ interface CookbookState {
   readonly upsert: () => void;
 }
 
+const sortByUpdatedAt = (a: RecipebookItem, b: RecipebookItem): number => b.updatedAt - a.updatedAt;
+
 const persistRecipes = (recipes: ReadonlyArray<RecipebookItem>): boolean => {
   return storage.set(STORAGE_COOKBOOK, recipes, 'Saved Recipes');
 };
 
 const countRecipes = (count: number): string => `${count} recipe${count === 1 ? '' : 's'}`;
 
-export const useCookbookStore = create<CookbookState>()((set, get) => {
-  const recipeHandlers = createListHandlers<CookbookState, 'recipes', 'id', RecipebookItem>(
-    set,
-    'recipes',
-    'id',
-    (a, b) => b.updatedAt - a.updatedAt,
-  );
+export const useCookbookStore = create<CookbookState>()((set, get) => ({
+  nameInput: '',
+  recipes: [],
 
-  return {
-    nameInput: '',
-    recipes: [],
+  delete: (id) => {
+    const { show } = useNotificationStore.getState();
+    const { recipes } = get();
+    const index = recipes.findIndex((recipe) => recipe.id === id);
 
-    delete: (id) => {
-      const { show } = useNotificationStore.getState();
-      const recipeToDelete = get().recipes.find((recipe) => recipe.id === id);
+    if (index === -1) return;
 
-      if (!recipeToDelete) return;
+    const recipeToDelete = recipes[index];
+    const nextRecipes = recipes.slice(0, index).concat(recipes.slice(index + 1));
+    if (!persistRecipes(nextRecipes)) {
+      return;
+    }
 
-      recipeHandlers.remove(id);
-      if (!persistRecipes(get().recipes)) {
-        return;
-      }
+    set({ recipes: nextRecipes });
+    show(`Recipe '${recipeToDelete.name}' was deleted.`, 'info', 'Cookbook Action');
+  },
 
-      show(`Recipe '${recipeToDelete.name}' was deleted.`, 'info', 'Cookbook Action');
-    },
+  exportAll: () => {
+    const { recipes } = get();
+    const { show } = useNotificationStore.getState();
 
-    exportAll: () => {
-      const { recipes } = get();
-      const { show } = useNotificationStore.getState();
+    if (recipes.length === 0) {
+      show('There are no saved recipes to export.', 'info', 'Export All');
+      return;
+    }
 
-      if (recipes.length === 0) {
-        show('There are no saved recipes to export.', 'info', 'Export All');
-        return;
-      }
+    triggerDownload(JSON.stringify(recipes, null, 2), 'baratie_cookbook_export.json');
+    show(`${countRecipes(recipes.length)} ready for download.`, 'success', 'Export All Successful');
+  },
 
-      triggerDownload(JSON.stringify(recipes, null, 2), 'baratie_cookbook_export.json');
-      show(`${recipes.length} recipes are ready for download.`, 'success', 'Export All Successful');
-    },
+  exportCurrent: () => {
+    const { nameInput } = get();
+    const { ingredients } = useRecipeStore.getState();
+    const { show } = useNotificationStore.getState();
+    const trimmedName = nameInput.trim();
 
-    exportCurrent: () => {
-      const { nameInput } = get();
-      const { ingredients } = useRecipeStore.getState();
-      const { show } = useNotificationStore.getState();
-      const trimmedName = nameInput.trim();
+    if (!trimmedName) {
+      show('The recipe name cannot be empty.', 'warning', 'Export Error');
+      return;
+    }
 
-      if (!trimmedName) {
-        show('The recipe name cannot be empty.', 'warning', 'Export Error');
-        return;
-      }
+    if (ingredients.length === 0) {
+      show('Cannot export an empty recipe. Please add ingredients first.', 'warning', 'Export Error');
+      return;
+    }
 
-      if (ingredients.length === 0) {
-        show('Cannot export an empty recipe. Please add ingredients first.', 'warning', 'Export Error');
-        return;
-      }
+    const now = Date.now();
+    const recipeToExport: RecipebookItem = {
+      id: crypto.randomUUID(),
+      name: trimmedName,
+      ingredients: ingredients,
+      createdAt: now,
+      updatedAt: now,
+    };
+    triggerDownload(JSON.stringify(recipeToExport, null, 2), `${sanitizeFileName(trimmedName, 'recipe')}.json`);
+    show(`Recipe '${trimmedName}' is ready for download.`, 'success', 'Export Successful');
+  },
 
-      const now = Date.now();
-      const recipeToExport: RecipebookItem = {
-        id: crypto.randomUUID(),
-        name: trimmedName,
-        ingredients: ingredients,
-        createdAt: now,
-        updatedAt: now,
-      };
-      triggerDownload(JSON.stringify(recipeToExport, null, 2), `${sanitizeFileName(trimmedName, 'recipe')}.json`);
-      show(`Recipe '${trimmedName}' is ready for download.`, 'success', 'Export Successful');
-    },
+  importFromFile: async (file) => {
+    const { show } = useNotificationStore.getState();
 
-    importFromFile: async (file) => {
-      const { show } = useNotificationStore.getState();
+    if (file.type !== 'application/json' && !file.name.toLowerCase().endsWith('.json')) {
+      show('Invalid file type. Please select a .json file.', 'error', 'Import Error');
+      return;
+    }
 
-      if (file.type !== 'application/json') {
-        show('Invalid file type. Please select a .json file.', 'error', 'Import Error');
-        return;
-      }
+    const { result: content } = await errorHandler.attemptAsync<string>(() => {
+      return readFile(file, 'readAsText', 'File to String');
+    }, 'File Read for Import');
+    if (!content) {
+      return;
+    }
 
-      const { result: content } = await errorHandler.attemptAsync<string>(() => {
-        return readFile(file, 'readAsText', 'File to String');
-      }, 'File Read for Import');
-      if (!content) {
-        return;
-      }
+    const { result: jsonData, error: parseError } = errorHandler.attempt<unknown>(() => JSON.parse(content), 'JSON Parsing for Import');
+    if (parseError) {
+      return;
+    }
 
-      const { result: jsonData } = errorHandler.attempt<unknown>(() => JSON.parse(content), 'JSON Parsing for Import');
-      if (!jsonData) {
-        return;
-      }
+    const dataToValidate = Array.isArray(jsonData) ? jsonData : [jsonData];
+    const { recipes, warnings, hasCorruption }: SanitizedRecipesResult = processAndSanitizeRecipes(dataToValidate, 'fileImport');
 
-      const dataToValidate = Array.isArray(jsonData) ? jsonData : [jsonData];
-      const { recipes, warnings, hasCorruption }: SanitizedRecipesResult = processAndSanitizeRecipes(dataToValidate, 'fileImport');
+    for (const warning of warnings) {
+      show(warning, 'warning', 'Import Notice', ERROR_NOTIFICATION_SHOW_MS);
+    }
 
-      const mutableWarnings = new Set(warnings);
+    if (hasCorruption) {
+      show('Some recipe entries in the file were malformed and have been skipped.', 'warning', 'Import Notice', ERROR_NOTIFICATION_SHOW_MS);
+    }
 
-      if (hasCorruption) {
-        mutableWarnings.add('Some recipe entries in the file were malformed and have been skipped.');
-      }
+    if (recipes.length === 0) {
+      show('No valid recipes were found in the selected file.', 'warning', 'Import Notice');
+      return;
+    }
 
-      for (const warning of mutableWarnings) {
-        show(warning, 'warning', 'Import Notice', 7000);
-      }
+    get().merge(recipes);
+  },
 
-      if (recipes.length === 0) {
-        show('No valid recipes were found in the selected file.', 'warning', 'Import Notice');
-        return;
-      }
+  init: () => {
+    const { show } = useNotificationStore.getState();
+    const storedRecipes = storage.get<ReadonlyArray<unknown>>(STORAGE_COOKBOOK, 'Saved Recipes');
 
-      get().merge(recipes);
-    },
+    if (!Array.isArray(storedRecipes)) {
+      get().setRecipes([]);
+      return;
+    }
 
-    init: () => {
-      const { show } = useNotificationStore.getState();
-      const storedRecipes = storage.get<ReadonlyArray<unknown>>(STORAGE_COOKBOOK, 'Saved Recipes');
+    const { recipes, hasCorruption }: SanitizedRecipesResult = processAndSanitizeRecipes(storedRecipes, 'storage');
 
-      if (!Array.isArray(storedRecipes)) {
-        get().setRecipes([]);
-        return;
-      }
+    if (hasCorruption) {
+      logger.warn('Corrupted cookbook data in storage; attempting partial recovery.');
+      show(
+        'Some saved recipes may be corrupted and could not be loaded. Data will be cleaned on next save.',
+        'warning',
+        'Cookbook Warning',
+        ERROR_NOTIFICATION_SHOW_MS,
+      );
+    }
 
-      const { recipes, hasCorruption }: SanitizedRecipesResult = processAndSanitizeRecipes(storedRecipes, 'storage');
+    get().setRecipes(recipes);
+  },
 
-      if (hasCorruption) {
-        logger.warn('Corrupted cookbook data in storage; attempting partial recovery.');
-        show('Some saved recipes may be corrupted and could not be loaded. Data will be cleaned on next save.', 'warning', 'Cookbook Warning', 7000);
-      }
+  load: (id) => {
+    const { show } = useNotificationStore.getState();
+    const recipeToLoad = get().recipes.find((recipe) => recipe.id === id);
 
-      get().setRecipes(recipes);
-    },
+    if (!recipeToLoad) {
+      return;
+    }
 
-    load: (id) => {
-      const { show } = useNotificationStore.getState();
-      const recipeToLoad = get().recipes.find((recipe) => recipe.id === id);
+    useRecipeStore.getState().setRecipe(recipeToLoad.ingredients, recipeToLoad.id);
+    show(`Recipe '${recipeToLoad.name}' loaded.`, 'success', 'Cookbook Action');
+  },
 
-      if (!recipeToLoad) {
-        return;
-      }
+  merge: (recipesToImport: ReadonlyArray<RecipebookItem>) => {
+    const { show } = useNotificationStore.getState();
+    const { recipes } = get();
+    logger.info('Merging imported recipes...', {
+      importedCount: recipesToImport.length,
+      existingCount: recipes.length,
+    });
 
-      useRecipeStore.getState().setRecipe(recipeToLoad.ingredients, recipeToLoad.id);
-      show(`Recipe '${recipeToLoad.name}' loaded.`, 'success', 'Cookbook Action');
-    },
+    const mergedById = new Map<string, RecipebookItem>(recipes.map((recipe) => [recipe.id, recipe]));
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
 
-    merge: (recipesToImport: ReadonlyArray<RecipebookItem>) => {
-      const { show } = useNotificationStore.getState();
-      const { recipes, setRecipes } = get();
-      logger.info('Merging imported recipes...', {
-        importedCount: recipesToImport.length,
-        existingCount: recipes.length,
-      });
+    for (const recipeItem of recipesToImport) {
+      const existingItem = mergedById.get(recipeItem.id);
 
-      const mergedById = new Map<string, RecipebookItem>(recipes.map((recipe) => [recipe.id, recipe]));
-      let added = 0;
-      let updated = 0;
-      let skipped = 0;
-
-      for (const recipeItem of recipesToImport) {
-        const existingItem = mergedById.get(recipeItem.id);
-
-        if (!existingItem) {
-          mergedById.set(recipeItem.id, recipeItem);
-          added++;
-          continue;
-        }
-
-        if (recipeItem.updatedAt <= existingItem.updatedAt) {
-          skipped++;
-          continue;
-        }
-
+      if (!existingItem) {
         mergedById.set(recipeItem.id, recipeItem);
-        updated++;
+        added++;
+        continue;
       }
 
-      if (added === 0 && updated === 0) {
-        const summary = skipped > 0 ? `${countRecipes(skipped)} skipped (duplicates or outdated).` : 'No new recipes to import.';
-        show(summary, 'info', 'Import Notice');
-        return;
+      if (recipeItem.updatedAt <= existingItem.updatedAt) {
+        skipped++;
+        continue;
       }
 
-      const mergedList: ReadonlyArray<RecipebookItem> = [...mergedById.values()];
+      mergedById.set(recipeItem.id, recipeItem);
+      updated++;
+    }
 
-      const summary = [
-        added > 0 ? `${countRecipes(added)} added.` : '',
-        updated > 0 ? `${countRecipes(updated)} updated.` : '',
-        skipped > 0 ? `${countRecipes(skipped)} skipped (older versions).` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+    if (added === 0 && updated === 0) {
+      const summary = skipped > 0 ? `${countRecipes(skipped)} skipped (duplicates or outdated).` : 'No new recipes to import.';
+      show(summary, 'info', 'Import Notice');
+      return;
+    }
 
-      if (!persistRecipes(mergedList)) {
-        return;
-      }
+    const mergedList: ReadonlyArray<RecipebookItem> = [...mergedById.values()].sort(sortByUpdatedAt);
 
-      show(summary, 'success', 'Import Complete');
+    const summary = [
+      added > 0 ? `${countRecipes(added)} added.` : '',
+      updated > 0 ? `${countRecipes(updated)} updated.` : '',
+      skipped > 0 ? `${countRecipes(skipped)} skipped (older versions).` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
-      setRecipes(mergedList);
-    },
+    if (!persistRecipes(mergedList)) {
+      return;
+    }
 
-    open: (mode) => {
-      if (mode === 'save') {
-        const { recipes } = get();
-        const { activeRecipeId, ingredients } = useRecipeStore.getState();
-        set({ nameInput: computeInitialRecipeName(ingredients, activeRecipeId, recipes) });
-      }
+    set({ recipes: mergedList });
+    show(summary, 'success', 'Import Complete');
+  },
 
-      useModalStore.getState().openModal({ type: 'cookbook', props: { mode } });
-    },
+  open: (mode) => {
+    if (mode === 'save') {
+      const { recipes } = get();
+      const { activeRecipeId, ingredients } = useRecipeStore.getState();
+      set({ nameInput: computeInitialRecipeName(ingredients, activeRecipeId, recipes) });
+    }
 
-    setName: (nameInput) => {
-      set({ nameInput });
-    },
+    useModalStore.getState().openModal({ type: 'cookbook', props: { mode } });
+  },
 
-    setRecipes: recipeHandlers.setAll,
+  setName: (nameInput) => {
+    set({ nameInput });
+  },
 
-    upsert: () => {
-      const { nameInput, recipes } = get();
-      const { ingredients, activeRecipeId, setActiveRecipeId } = useRecipeStore.getState();
-      const { show } = useNotificationStore.getState();
-      const trimmedName = nameInput.trim();
+  setRecipes: (recipes) => {
+    set({ recipes: [...recipes].sort(sortByUpdatedAt) });
+  },
 
-      if (!trimmedName) {
-        show('The recipe name cannot be empty.', 'warning', 'Save Error');
-        return;
-      }
+  upsert: () => {
+    const { nameInput, recipes } = get();
+    const { ingredients, activeRecipeId, setActiveRecipeId } = useRecipeStore.getState();
+    const { show } = useNotificationStore.getState();
+    const trimmedName = nameInput.trim();
 
-      const recipeToUpdate = recipes.find((recipe) => recipe.id === activeRecipeId) ?? null;
-      const isNameMatching = recipeToUpdate?.name.trim().toLowerCase() === trimmedName.toLowerCase();
-      const isUpdateAction = !!recipeToUpdate && isNameMatching && ingredients.length > 0;
-      const now = Date.now();
+    if (!trimmedName) {
+      show('The recipe name cannot be empty.', 'warning', 'Save Error');
+      return;
+    }
 
-      const baseRecipe = { name: trimmedName, ingredients, updatedAt: now };
-      const finalRecipe = (
-        isUpdateAction ? { ...recipeToUpdate, ...baseRecipe } : { ...baseRecipe, id: crypto.randomUUID(), createdAt: now }
-      ) as RecipebookItem;
+    const existingIndex = activeRecipeId ? recipes.findIndex((recipe) => recipe.id === activeRecipeId) : -1;
+    const recipeToUpdate = existingIndex !== -1 ? recipes[existingIndex] : null;
+    const isNameMatching = recipeToUpdate?.name.trim().toLowerCase() === trimmedName.toLowerCase();
+    const isUpdateAction = !!recipeToUpdate && isNameMatching && ingredients.length > 0;
+    const now = Date.now();
 
-      recipeHandlers.upsert(finalRecipe);
+    const finalRecipe: RecipebookItem = isUpdateAction
+      ? { ...recipeToUpdate, name: trimmedName, ingredients, updatedAt: now }
+      : { id: crypto.randomUUID(), name: trimmedName, ingredients, createdAt: now, updatedAt: now };
 
-      if (!persistRecipes(get().recipes)) {
-        return;
-      }
+    const nextRecipes = isUpdateAction ? [...recipes] : [...recipes, finalRecipe];
+    if (isUpdateAction) {
+      nextRecipes[existingIndex] = finalRecipe;
+    }
+    nextRecipes.sort(sortByUpdatedAt);
 
-      setActiveRecipeId(finalRecipe.id);
-      let message = `Recipe '${trimmedName}' was saved.`;
-      if (isUpdateAction) {
-        message = `Recipe '${trimmedName}' was updated.`;
-      } else if (recipeToUpdate) {
-        message = `Recipe '${trimmedName}' saved as a new copy.`;
-      }
+    if (!persistRecipes(nextRecipes)) {
+      return;
+    }
 
-      show(message, 'success', 'Cookbook Action');
-    },
-  };
-});
+    set({ recipes: nextRecipes });
+    setActiveRecipeId(finalRecipe.id);
+
+    let message = `Recipe '${trimmedName}' was saved.`;
+    if (isUpdateAction) {
+      message = `Recipe '${trimmedName}' was updated.`;
+    } else if (recipeToUpdate) {
+      message = `Recipe '${trimmedName}' saved as a new copy.`;
+    }
+
+    show(message, 'success', 'Cookbook Action');
+  },
+}));

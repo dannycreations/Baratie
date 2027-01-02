@@ -4,7 +4,7 @@ import { ingredientRegistry, logger } from '../app/container';
 import { validateSpices } from './spiceHelper';
 
 import type { InferInput } from 'valibot';
-import type { IngredientDefinition, IngredientItem, IngredientProps, RecipebookItem, SpiceDefinition } from '../core/IngredientRegistry';
+import type { IngredientDefinition, IngredientItem, IngredientProps, RecipebookItem, SpiceValue } from '../core/IngredientRegistry';
 
 const SpiceValueSchema = union([string(), number(), boolean()]);
 
@@ -43,19 +43,6 @@ const recipeNameFormatter = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 });
 
-const sortedSpicesCache = new WeakMap<Readonly<IngredientDefinition>, ReadonlyArray<SpiceDefinition>>();
-
-const getSortedSpices = (definition: Readonly<IngredientDefinition>): ReadonlyArray<SpiceDefinition> => {
-  const cached = sortedSpicesCache.get(definition);
-  if (cached) return cached;
-
-  const result = definition.spices?.length ? [...definition.spices].sort((a, b) => a.id.localeCompare(b.id)) : [];
-  sortedSpicesCache.set(definition, result);
-  return result;
-};
-
-const ingredientsHashCache = new WeakMap<ReadonlyArray<IngredientItem>, string>();
-
 const findIngredientDefinition = (rawIngredient: RawIngredient, source: 'fileImport' | 'storage', recipeName: string): IngredientProps | null => {
   const { ingredientId, name } = rawIngredient;
 
@@ -82,6 +69,49 @@ const findIngredientDefinition = (rawIngredient: RawIngredient, source: 'fileImp
   return defByName;
 };
 
+const areSpicesEqual = (
+  definition: Readonly<IngredientDefinition>,
+  spicesA: Readonly<Record<string, SpiceValue>>,
+  spicesB: Readonly<Record<string, SpiceValue>>,
+): boolean => {
+  const spices = definition.spices;
+  if (!spices || spices.length === 0) {
+    return true;
+  }
+
+  for (let i = 0; i < spices.length; i++) {
+    const spiceDef = spices[i];
+    const valueA = spicesA[spiceDef.id] ?? spiceDef.value;
+    const valueB = spicesB[spiceDef.id] ?? spiceDef.value;
+    if (valueA !== valueB) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const areRecipesEquivalent = (a: ReadonlyArray<IngredientItem>, b: ReadonlyArray<IngredientItem>): boolean => {
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  for (let i = 0; i < a.length; i++) {
+    const itemA = a[i];
+    const itemB = b[i];
+    if (itemA.ingredientId !== itemB.ingredientId) {
+      return false;
+    }
+
+    const definition = ingredientRegistry.get(itemA.ingredientId);
+    if (definition && !areSpicesEqual(definition, itemA.spices, itemB.spices)) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
 export const computeInitialRecipeName = (
   ingredients: ReadonlyArray<IngredientItem>,
   activeRecipeId: string | null,
@@ -91,49 +121,19 @@ export const computeInitialRecipeName = (
     return '';
   }
 
-  const activeRecipe = recipes.find((recipe) => recipe.id === activeRecipeId);
-  if (activeRecipe) {
-    return activeRecipe.name;
+  if (activeRecipeId) {
+    const activeRecipe = recipes.find((recipe) => recipe.id === activeRecipeId);
+    if (activeRecipe) {
+      return activeRecipe.name;
+    }
   }
 
-  const currentHash = createRecipeHash(ingredients);
-  const existingRecipe = recipes.find((r) => createRecipeHash(r.ingredients) === currentHash);
-
+  const existingRecipe = recipes.find((r) => areRecipesEquivalent(ingredients, r.ingredients));
   if (existingRecipe) {
     return existingRecipe.name;
   }
 
-  const dateString = recipeNameFormatter.format(new Date());
-  return `My Recipe ${dateString}`;
-};
-
-const createRecipeHash = (ingredients: ReadonlyArray<IngredientItem>): string => {
-  const cached = ingredientsHashCache.get(ingredients);
-  if (cached) {
-    return cached;
-  }
-
-  const canonicalParts = ingredients.map((ing) => {
-    const definition = ingredientRegistry.get(ing.ingredientId);
-
-    if (!definition?.spices || definition.spices.length === 0) {
-      return ing.ingredientId;
-    }
-
-    const sortedSpices = getSortedSpices(definition);
-    const spicesString = sortedSpices
-      .map((spiceDef) => {
-        const value = ing.spices[spiceDef.id] ?? spiceDef.value;
-        return `${spiceDef.id}:${String(value)}`;
-      })
-      .join(';');
-
-    return `${ing.ingredientId}|${spicesString}`;
-  });
-
-  const hash = canonicalParts.join('||');
-  ingredientsHashCache.set(ingredients, hash);
-  return hash;
+  return `My Recipe ${recipeNameFormatter.format(new Date())}`;
 };
 
 const sanitizeIngredient = (rawIngredient: RawIngredient, source: 'fileImport' | 'storage', recipeName: string): IngredientItem | null => {

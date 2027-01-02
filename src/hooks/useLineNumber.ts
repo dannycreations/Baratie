@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 
 import type { RefObject } from 'react';
 
@@ -25,15 +25,25 @@ interface TextareaMetrics {
   readonly lineHeight: number;
   readonly charWidth: number;
   readonly contentWidth: number;
+  readonly clientHeight: number;
 }
 
-const OVERSCAN_LINES = 10;
+export const OVERSCAN_LINES = 10;
 
 const EMPTY_RESULT: VirtualResult = {
   lineHeight: 0,
   paddingTop: 0,
   paddingBottom: 0,
   visibleItems: [],
+};
+
+let sharedCanvasContext: CanvasRenderingContext2D | null | undefined;
+
+const getSharedCanvasContext = (): CanvasRenderingContext2D | null => {
+  if (sharedCanvasContext === undefined) {
+    sharedCanvasContext = document.createElement('canvas').getContext('2d');
+  }
+  return sharedCanvasContext;
 };
 
 const findStartLogicalLineIndex = (prefixSum: ReadonlyArray<number>, targetVisualLine: number): number => {
@@ -81,51 +91,31 @@ export const selectVisibleLineItems = (prefixSum: ReadonlyArray<number>, startIn
   return visibleItems;
 };
 
-export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }: LineNumberProps): VirtualResult => {
-  const [visualLinePrefixSum, setVisualLinePrefixSum] = useState<ReadonlyArray<number>>([]);
+const computeVisualLinePrefixSum = (value: string, maxLineChars: number): Array<number> => {
+  const prefixSum: Array<number> = [];
+  let visualLineCount = 0;
+  let lineStart = 0;
+  const len = value.length;
 
-  const metricsRef = useRef<TextareaMetrics | null>(null);
-  const pendingValueRef = useRef<string | null>(null);
-  const canvasContextRef = useRef<CanvasRenderingContext2D | null>(null);
+  while (true) {
+    const newlineIndex = value.indexOf('\n', lineStart);
+    const lineEnd = newlineIndex === -1 ? len : newlineIndex;
+    const lineLength = lineEnd - lineStart;
 
-  const getCanvasContext = useCallback((): CanvasRenderingContext2D | null => {
-    if (!canvasContextRef.current) {
-      const canvas = document.createElement('canvas');
-      canvasContextRef.current = canvas.getContext('2d');
+    visualLineCount += maxLineChars > 0 ? Math.max(1, Math.ceil(lineLength / maxLineChars)) : 1;
+    prefixSum.push(visualLineCount);
+
+    if (newlineIndex === -1) {
+      break;
     }
-    return canvasContextRef.current;
-  }, []);
+    lineStart = newlineIndex + 1;
+  }
 
-  const calculateLineCounts = useCallback(
-    (currentValue: string) => {
-      if (!showLineNumbers) {
-        setVisualLinePrefixSum([]);
-        return;
-      }
+  return prefixSum;
+};
 
-      if (!metricsRef.current) {
-        pendingValueRef.current = currentValue;
-        return;
-      }
-
-      const { contentWidth, charWidth } = metricsRef.current;
-      const maxLineChars = charWidth > 0 ? Math.floor(contentWidth / charWidth) : 0;
-
-      const newPrefixSum: Array<number> = [];
-      let visualLineCount = 0;
-
-      const lines = currentValue.split('\n');
-      const len = lines.length;
-      for (let i = 0; i < len; i++) {
-        const lineLength = lines[i].length;
-        visualLineCount += maxLineChars > 0 ? Math.max(1, Math.ceil(lineLength / maxLineChars)) : 1;
-        newPrefixSum.push(visualLineCount);
-      }
-
-      setVisualLinePrefixSum(newPrefixSum);
-    },
-    [showLineNumbers],
-  );
+export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }: LineNumberProps): VirtualResult => {
+  const [metrics, setMetrics] = useState<TextareaMetrics | null>(null);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -133,60 +123,75 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
       return;
     }
 
-    const measureAndCalculate = (): void => {
+    let cancelled = false;
+
+    const measure = (): void => {
+      if (cancelled) {
+        return;
+      }
+
       const styles = window.getComputedStyle(textarea);
-      const font = styles.font;
-      const context = getCanvasContext();
+      const context = getSharedCanvasContext();
       let charWidth = 8;
       if (context) {
-        context.font = font;
+        context.font = styles.font;
         charWidth = context.measureText('M').width;
       }
+
       const xPadding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
       const contentWidth = textarea.clientWidth - xPadding;
-      const lh = parseFloat(styles.lineHeight);
-      metricsRef.current = {
-        lineHeight: isNaN(lh) ? 24 : lh,
-        contentWidth: contentWidth,
-        charWidth: charWidth,
-      };
+      const parsedLineHeight = parseFloat(styles.lineHeight);
+      const lineHeight = Number.isNaN(parsedLineHeight) ? 24 : parsedLineHeight;
+      const clientHeight = textarea.clientHeight;
 
-      if (pendingValueRef.current !== null) {
-        calculateLineCounts(pendingValueRef.current);
-        pendingValueRef.current = null;
-      } else {
-        calculateLineCounts(textarea.value);
-      }
+      setMetrics((prev) => {
+        if (
+          prev &&
+          prev.lineHeight === lineHeight &&
+          prev.charWidth === charWidth &&
+          prev.contentWidth === contentWidth &&
+          prev.clientHeight === clientHeight
+        ) {
+          return prev;
+        }
+        return { lineHeight, charWidth, contentWidth, clientHeight };
+      });
     };
 
-    document.fonts.ready.then(measureAndCalculate).catch(measureAndCalculate);
-    const resizeObserver = new ResizeObserver(measureAndCalculate);
+    measure();
+    document.fonts.ready.then(measure).catch(measure);
+    const resizeObserver = new ResizeObserver(measure);
     resizeObserver.observe(textarea);
 
     return () => {
+      cancelled = true;
       resizeObserver.disconnect();
     };
-  }, [showLineNumbers, textareaRef, getCanvasContext, calculateLineCounts]);
+  }, [showLineNumbers, textareaRef]);
 
-  useLayoutEffect(() => {
-    if (showLineNumbers) {
-      calculateLineCounts(value);
+  const hasMetrics = metrics !== null;
+  const maxLineChars = metrics && metrics.charWidth > 0 ? Math.floor(metrics.contentWidth / metrics.charWidth) : 0;
+
+  const visualLinePrefixSum = useMemo((): ReadonlyArray<number> => {
+    if (!showLineNumbers || !hasMetrics) {
+      return [];
     }
-  }, [value, showLineNumbers, calculateLineCounts]);
+
+    return computeVisualLinePrefixSum(value, maxLineChars);
+  }, [showLineNumbers, hasMetrics, maxLineChars, value]);
 
   return useMemo((): VirtualResult => {
-    const lineHeight = metricsRef.current?.lineHeight ?? 0;
-    if (!showLineNumbers || !textareaRef.current || lineHeight === 0) {
+    if (!showLineNumbers || !metrics || metrics.lineHeight === 0) {
       return EMPTY_RESULT;
     }
 
+    const { lineHeight, clientHeight } = metrics;
     const totalVisualLines = visualLinePrefixSum.length > 0 ? visualLinePrefixSum[visualLinePrefixSum.length - 1] : 0;
 
     if (totalVisualLines === 0) {
       return { lineHeight, paddingTop: 0, paddingBottom: 0, visibleItems: [{ key: 0, number: 1 }] };
     }
 
-    const { clientHeight } = textareaRef.current;
     const startIndex = Math.max(0, Math.floor(scrollTop / lineHeight) - OVERSCAN_LINES);
     const endIndex = Math.min(totalVisualLines, Math.ceil((scrollTop + clientHeight) / lineHeight) + OVERSCAN_LINES);
 
@@ -196,5 +201,5 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
       paddingBottom: Math.max(0, (totalVisualLines - endIndex) * lineHeight),
       visibleItems: startIndex < endIndex ? selectVisibleLineItems(visualLinePrefixSum, startIndex, endIndex) : [],
     };
-  }, [showLineNumbers, textareaRef, scrollTop, visualLinePrefixSum]);
+  }, [showLineNumbers, metrics, scrollTop, visualLinePrefixSum]);
 };

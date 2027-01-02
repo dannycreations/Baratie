@@ -2,12 +2,13 @@ import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 
+import { ICON_SIZES } from '../../../app/constants';
 import { useSettingStore } from '../../../stores/useSettingStore';
 import { HighlightText } from '../HighlightText';
 import { Tooltip } from '../Tooltip';
 import { EmptyView } from '../View';
 
-import type { DragEvent, JSX, ReactNode } from 'react';
+import type { DragEvent, JSX, KeyboardEvent, ReactNode } from 'react';
 
 export interface GroupListItem {
   readonly id: string;
@@ -60,6 +61,8 @@ const GroupItemLayout = memo<GroupItemProps>(({ item, isItemDisabled, renderItem
   );
 
   const rightColumn = renderItemActions?.(item);
+  const tooltipContent = query ? <HighlightText highlight={query} text={item.description} /> : item.description;
+  const titleContent = query ? <HighlightText highlight={query} text={item.name} /> : item.name;
 
   return (
     <li data-item-id={item.id} draggable={isDraggable} onDragStart={handleDragStart}>
@@ -67,10 +70,8 @@ const GroupItemLayout = memo<GroupItemProps>(({ item, isItemDisabled, renderItem
         <div className="flex min-w-0 grow items-center gap-2">
           {renderItemPrefix?.(item)}
           <div className="flex-1-min-0">
-            <Tooltip content={<HighlightText highlight={query} text={item.description} />} position="top" tooltipClasses="max-w-xs">
-              <h3 className={nameClass}>
-                <HighlightText highlight={query} text={item.name} />
-              </h3>
+            <Tooltip content={tooltipContent} position="top" tooltipClasses="max-w-xs">
+              <h3 className={nameClass}>{titleContent}</h3>
             </Tooltip>
           </div>
         </div>
@@ -99,14 +100,48 @@ const CategorySection = memo<CategorySectionProps>((props) => {
     onToggle(category);
   }, [onToggle, category]);
 
-  const header = (
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        handleToggle();
+      }
+    },
+    [handleToggle],
+  );
+
+  const chevron = (
+    <ChevronRight
+      className={cn('transform transition-transform duration-200 ease-in-out', isExpanded ? 'rotate-90' : 'rotate-0')}
+      size={ICON_SIZES.MD}
+    />
+  );
+
+  const header = renderHeader ? (
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-expanded={isExpanded}
+      aria-disabled={disabled || undefined}
+      className={cn(
+        'list-item-container outline-none hover:bg-surface-hover text-content-secondary',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+      )}
+      onClick={disabled ? undefined : handleToggle}
+      onKeyDown={disabled ? undefined : handleKeyDown}
+    >
+      {renderHeader(category, items)}
+      {chevron}
+    </div>
+  ) : (
     <button
+      type="button"
       className="list-item-container outline-none hover:bg-surface-hover text-content-secondary cursor-pointer"
       onClick={handleToggle}
       disabled={disabled}
     >
-      {renderHeader ? renderHeader(category, items) : <span className="truncate font-medium">{category}</span>}
-      <ChevronRight className={cn('transform transition-transform duration-200 ease-in-out', isExpanded ? 'rotate-90' : 'rotate-0')} size={20} />
+      <span className="truncate font-medium">{category}</span>
+      {chevron}
     </button>
   );
 
@@ -141,6 +176,7 @@ export const GroupListLayout = memo<GroupListProps>(
     const multipleOpen = useSettingStore((state) => state.multipleOpen);
     const [expandedCategories, setExpandedCategories] = useState<ReadonlySet<string>>(() => new Set());
     const hasQuery = !!query.trim();
+    const effectiveQuery = hasQuery ? query : '';
 
     const handleCategoryToggle = useCallback(
       (category: string): void => {
@@ -175,7 +211,7 @@ export const GroupListLayout = memo<GroupListProps>(
             items={items}
             isExpanded={hasQuery || expandedCategories.has(category)}
             onToggle={handleCategoryToggle}
-            query={query}
+            query={effectiveQuery}
             renderHeader={renderHeader}
             isItemDisabled={isItemDisabled}
             onItemDragStart={onItemDragStart}

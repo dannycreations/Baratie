@@ -17,6 +17,7 @@ interface LongPressHandlers {
 export const useLongPress = (callback: () => void, { delay = 300, onStart, onEnd }: LongPressOptions = {}): LongPressHandlers => {
   const timeoutRef = useRef<number | null>(null);
   const intervalRef = useRef<number | null>(null);
+  const isPressingRef = useRef(false);
   const callbackRef = useRef(callback);
   const onStartRef = useRef(onStart);
   const onEndRef = useRef(onEnd);
@@ -39,14 +40,16 @@ export const useLongPress = (callback: () => void, { delay = 300, onStart, onEnd
       clearTimeout(intervalRef.current);
       intervalRef.current = null;
     }
-    if (shouldCallOnEnd) {
+    if (shouldCallOnEnd && isPressingRef.current) {
+      isPressingRef.current = false;
       onEndRef.current?.();
     }
   }, []);
 
   const start = useCallback(() => {
-    onStartRef.current?.();
     stop(false);
+    isPressingRef.current = true;
+    onStartRef.current?.();
     callbackRef.current();
 
     const initialInterval = 120;

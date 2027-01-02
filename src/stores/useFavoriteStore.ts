@@ -50,6 +50,10 @@ useIngredientStore.subscribe(
   (state) => state.registryVersion,
   () => {
     const { favorites, setFavorites } = useFavoriteStore.getState();
+    if (favorites.size === 0) {
+      return;
+    }
+
     const existingIds = ingredientRegistry.filterExisting([...favorites]);
 
     if (existingIds.length < favorites.size) {

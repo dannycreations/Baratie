@@ -18,9 +18,9 @@ const toUtf8OrHex = (data: Uint8Array): string => {
   }
 };
 
-const castFail = (val: unknown, target: string, options?: Readonly<{ value?: unknown }>): never => {
+const castFail = <U>(val: unknown, target: string, options?: Readonly<{ value?: unknown }>): U => {
   if (typeof options?.value !== 'undefined') {
-    return options.value as never;
+    return options.value as U;
   }
   throw new Error(`Cannot cast to ${target}: Invalid type (${typeof val})`);
 };
@@ -74,7 +74,7 @@ export class InputType<T = unknown> {
         return this.castToString();
       default: {
         const unhandled = String(type);
-        return this.cloneValue(castFail(this.value, unhandled, options));
+        return this.cloneValue(castFail<unknown>(this.value, unhandled, options));
       }
     }
   }
@@ -133,7 +133,7 @@ export class InputType<T = unknown> {
     if (Array.isArray(val)) return this.cloneValue(val);
     const parsed = this.tryParseJson();
     if (Array.isArray(parsed)) return this.cloneValue(parsed);
-    return this.cloneValue(castFail(val, 'array', options));
+    return this.cloneValue(castFail<ReadonlyArray<unknown>>(val, 'array', options));
   }
 
   private castToArrayBuffer(options?: Readonly<{ value?: unknown }>): InputType<ArrayBuffer> {
@@ -142,9 +142,10 @@ export class InputType<T = unknown> {
     }
     try {
       const bytes = this.asUint8Array();
-      return this.cloneValue(bytes.buffer as ArrayBuffer);
+      const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? (bytes.buffer as ArrayBuffer) : bytes.slice().buffer;
+      return this.cloneValue(buffer);
     } catch {
-      return this.cloneValue(castFail(this.value, 'ArrayBuffer', options));
+      return this.cloneValue(castFail<ArrayBuffer>(this.value, 'ArrayBuffer', options));
     }
   }
 
@@ -154,7 +155,7 @@ export class InputType<T = unknown> {
       const bytes = typeof val === 'string' ? textEncoder.encode(val) : this.asUint8Array();
       return this.cloneValue(uint8ArrayToBase64(bytes));
     } catch {
-      return this.cloneValue(castFail(val, 'Base64', options));
+      return this.cloneValue(castFail<string>(val, 'Base64', options));
     }
   }
 
@@ -167,14 +168,14 @@ export class InputType<T = unknown> {
     const isTrue = str === 'true' || str === '1';
     if (isTrue || str === 'false' || str === '0') return this.cloneValue(isTrue);
 
-    return this.cloneValue(castFail(val, 'boolean', options));
+    return this.cloneValue(castFail<boolean>(val, 'boolean', options));
   }
 
   private castToByteArray(options?: Readonly<{ value?: unknown }>): InputType<Uint8Array> {
     try {
       return this.cloneValue(this.asUint8Array());
     } catch {
-      return this.cloneValue(castFail(this.value, 'Uint8Array', options));
+      return this.cloneValue(castFail<Uint8Array>(this.value, 'Uint8Array', options));
     }
   }
 
@@ -184,7 +185,7 @@ export class InputType<T = unknown> {
       const bytes = typeof val === 'string' ? textEncoder.encode(val) : this.asUint8Array();
       return this.cloneValue(uint8ArrayToHex(bytes));
     } catch {
-      return this.cloneValue(castFail(val, 'Hex', options));
+      return this.cloneValue(castFail<string>(val, 'Hex', options));
     }
   }
 
@@ -207,7 +208,7 @@ export class InputType<T = unknown> {
     }
 
     if (!Number.isFinite(num)) {
-      return this.cloneValue(castFail(val, 'number', options));
+      return this.cloneValue(castFail<number>(val, 'number', options));
     }
 
     const { min, max } = options || {};
@@ -222,7 +223,7 @@ export class InputType<T = unknown> {
     if (isObjectLike(parsed) && !Array.isArray(parsed)) {
       return this.cloneValue(parsed);
     }
-    return this.cloneValue(castFail(this.value, 'object', options));
+    return this.cloneValue(castFail<object>(this.value, 'object', options));
   }
 
   private castToString(): InputType<string> {

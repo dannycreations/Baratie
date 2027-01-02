@@ -24,6 +24,10 @@ import type { DragEvent, JSX } from 'react';
 import type { IngredientProps } from '../../core/IngredientRegistry';
 import type { GroupListItem } from '../shared/layout/ListLayout';
 
+const canAcceptRecipeItem = (dt: DataTransfer): boolean => dt.types.includes(DATA_TYPE_RECIPE_ITEM);
+const extractRecipeItemId = (dt: DataTransfer): string | undefined =>
+  dt.types.includes(DATA_TYPE_RECIPE_ITEM) ? dt.getData(DATA_TYPE_RECIPE_ITEM) : undefined;
+
 export const IngredientPanel = memo((): JSX.Element => {
   const favorites = useFavoriteStore((state) => state.favorites);
   const toggleFavorite = useFavoriteStore((state) => state.toggle);
@@ -33,13 +37,11 @@ export const IngredientPanel = memo((): JSX.Element => {
   const disabledIngredients = useIngredientStore((state) => state.disabledIngredients);
   const registryVersion = useIngredientStore((state) => state.registryVersion);
   const openModal = useModalStore((state) => state.openModal);
-  const currentModal = useModalStore((state) => state.currentModal);
+  const isIngredientOpen = useModalStore((state) => state.currentModal?.type === 'ingredient');
+  const isSettingOpen = useModalStore((state) => state.currentModal?.type === 'settings');
   const setDraggedItemId = useDragMoveStore((state) => state.setDraggedItemId);
 
   const { query, deferredQuery, onQueryChange, onClear } = useSearch();
-
-  const isIngredientOpen = currentModal?.type === 'ingredient';
-  const isSettingOpen = currentModal?.type === 'settings';
 
   const handleDropRecipe = useCallback(
     (id: string): void => {
@@ -51,13 +53,9 @@ export const IngredientPanel = memo((): JSX.Element => {
     [removeIngredient, setDraggedItemId],
   );
 
-  const extractRecipeItemId = useCallback(
-    (dt: DataTransfer): string | undefined => (dt.types.includes(DATA_TYPE_RECIPE_ITEM) ? dt.getData(DATA_TYPE_RECIPE_ITEM) : undefined),
-    [],
-  );
-
   const { isDragOver: isDragOverRecipe, dropZoneProps: recipeDropZoneProps } = useDropZone<string, HTMLDivElement>({
     effect: 'move',
+    canAccept: canAcceptRecipeItem,
     onExtract: extractRecipeItemId,
     onDrop: handleDropRecipe,
   });
@@ -96,12 +94,11 @@ export const IngredientPanel = memo((): JSX.Element => {
     const searchPredicate = createSearchPredicate(deferredQuery);
     const filteredFavorites = favoritesList.filter(searchPredicate);
 
-    const result: Array<[string, ReadonlyArray<IngredientProps>]> = [];
-    if (filteredFavorites.length > 0) {
-      result.push([CATEGORY_FAVORITES, filteredFavorites]);
+    if (filteredFavorites.length === 0) {
+      return filteredRegular;
     }
-    result.push(...filteredRegular);
-    return result;
+
+    return [[CATEGORY_FAVORITES, filteredFavorites], ...filteredRegular];
   }, [deferredQuery, favoritesList, filteredRegular]);
 
   const totalIngredients = allIngredients.length;
@@ -189,7 +186,7 @@ export const IngredientPanel = memo((): JSX.Element => {
           />
           <ScrollArea className="flex-1-overflow-auto">
             <GroupListLayout
-              query={query}
+              query={deferredQuery}
               itemsByCategory={filteredIngredients}
               renderItemActions={renderItemActions}
               onItemDragStart={handleItemDragStart}

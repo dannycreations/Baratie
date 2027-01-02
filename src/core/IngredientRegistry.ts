@@ -120,6 +120,7 @@ export class IngredientRegistry {
   private categories: ReadonlySet<string> | null = null;
   private sortedArray: ReadonlyArray<IngredientProps> | null = null;
   private batchDepth = 0;
+  private isDirty = false;
 
   public startBatch(): void {
     this.batchDepth++;
@@ -132,7 +133,10 @@ export class IngredientRegistry {
     }
 
     this.batchDepth = 0;
-    this.invalidate();
+    if (this.isDirty) {
+      this.isDirty = false;
+      this.invalidate();
+    }
   }
 
   public get(id: string): IngredientProps | undefined {
@@ -186,7 +190,9 @@ export class IngredientRegistry {
 
     if (existing && !isSameIngredient) {
       logger.warn(`IngredientRegistry: ID collision for "${definition.name}" with existing "${existing.name}". Overwriting.`);
-      this.nameToIdMap.delete(existing.name);
+      if (this.nameToIdMap.get(existing.name) === id) {
+        this.nameToIdMap.delete(existing.name);
+      }
     }
 
     this.ingredients.set(id, { ...definition, id } as IngredientProps);
@@ -208,7 +214,9 @@ export class IngredientRegistry {
         continue;
       }
 
-      this.nameToIdMap.delete(ing.name);
+      if (this.nameToIdMap.get(ing.name) === id) {
+        this.nameToIdMap.delete(ing.name);
+      }
       this.ingredients.delete(id);
       changed = true;
       logger.info(`Unregistered ingredient: ${id}`);
@@ -223,6 +231,7 @@ export class IngredientRegistry {
 
   private invalidate(): void {
     if (this.batchDepth > 0) {
+      this.isDirty = true;
       return;
     }
 

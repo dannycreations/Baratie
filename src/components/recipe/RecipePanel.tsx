@@ -21,13 +21,15 @@ import type { DragEvent, JSX } from 'react';
 import type { IngredientItem } from '../../core/IngredientRegistry';
 import type { RecipeItemHandlers } from './RecipeItem';
 
+const canAcceptIngredient = (dt: DataTransfer): boolean => dt.types.includes(DATA_TYPE_INGREDIENT);
+const extractIngredientId = (dt: DataTransfer): string | undefined =>
+  dt.types.includes(DATA_TYPE_INGREDIENT) ? dt.getData(DATA_TYPE_INGREDIENT) : undefined;
+
 export const RecipePanel = memo((): JSX.Element => {
   const ingredients = useRecipeStore((state) => state.ingredients);
-  const editingIds = useRecipeStore((state) => state.editingIds);
   const addIngredient = useRecipeStore((state) => state.addIngredient);
   const clearRecipe = useRecipeStore((state) => state.clearRecipe);
   const reorderIngredients = useRecipeStore((state) => state.reorderIngredients);
-  const clearEditingIds = useRecipeStore((state) => state.clearEditingIds);
   const isCookbookOpen = useModalStore((state) => state.currentModal?.type === 'cookbook');
   const isAutoCookEnabled = useKitchenStore((state) => state.isAutoCookEnabled);
   const openCookbook = useCookbookStore((state) => state.open);
@@ -44,12 +46,8 @@ export const RecipePanel = memo((): JSX.Element => {
     [addIngredient],
   );
 
-  const extractIngredientId = useCallback(
-    (dt: DataTransfer): string | undefined => (dt.types.includes(DATA_TYPE_INGREDIENT) ? dt.getData(DATA_TYPE_INGREDIENT) : undefined),
-    [],
-  );
-
   const { isDragOver: isDraggingIngredient, dropZoneProps } = useDropZone<string, HTMLDivElement>({
+    canAccept: canAcceptIngredient,
     onExtract: extractIngredientId,
     onDrop: handleDropIngredient,
   });
@@ -72,13 +70,14 @@ export const RecipePanel = memo((): JSX.Element => {
 
   const handleDragStart = useCallback(
     (event: DragEvent<HTMLElement>, ingredient: IngredientItem): void => {
+      const { editingIds, clearEditingIds } = useRecipeStore.getState();
       if (editingIds.size > 0) {
         clearEditingIds();
       }
       onMoveStart(event, ingredient.id);
       event.dataTransfer.setData(DATA_TYPE_RECIPE_ITEM, ingredient.id);
     },
-    [clearEditingIds, editingIds.size, onMoveStart],
+    [onMoveStart],
   );
 
   const headerActions = useMemo((): JSX.Element => {

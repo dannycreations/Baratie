@@ -79,7 +79,7 @@ const SpiceRenderer = memo<SpiceRendererProps>(({ spice, value: rawValue, onSpic
         return (
           <SelectInput
             id={id}
-            value={['string', 'number', 'boolean'].includes(typeof rawValue) ? (rawValue as SpiceValue) : spice.value}
+            value={rawValue !== undefined && rawValue !== null ? rawValue : spice.value}
             options={spice.options}
             onChange={handleChange}
           />

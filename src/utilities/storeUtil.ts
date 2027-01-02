@@ -14,8 +14,19 @@ const pendingWrites = new Map<string, PendingWrite>();
 let flushTimer: number | null = null;
 let flushListenerRegistered = false;
 
+export const cancelPendingWrites = (): void => {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  pendingWrites.clear();
+};
+
 const flushPendingWrites = (): void => {
-  flushTimer = null;
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   if (pendingWrites.size === 0) {
     return;
   }
@@ -34,8 +45,8 @@ const schedulePersist = (writeKey: string, value: unknown, context: string): voi
   if (!flushListenerRegistered) {
     flushListenerRegistered = true;
     window.addEventListener('pagehide', flushPendingWrites);
-    window.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
+    window.document?.addEventListener('visibilitychange', () => {
+      if (window.document.visibilityState === 'hidden') {
         flushPendingWrites();
       }
     });
@@ -46,6 +57,7 @@ interface PersistOptions<T, P> {
   readonly key: string;
   readonly context: string;
   readonly pick: (state: T) => P;
+  readonly deserialize?: (stored: unknown) => Partial<T> | null;
   readonly onHydrate?: (state: T) => void;
   readonly equalityFn?: (a: P, b: P) => boolean;
   readonly shouldPersist?: (state: T) => boolean;
@@ -117,19 +129,31 @@ export const createListHandlers = <T extends object, LK extends keyof T, IDK ext
     remove: (id: V[IDK]) =>
       set((state) => {
         const currentList = readList(state);
-        if (!currentList.some((listItem) => listItem[idKey] === id)) {
+        const nextList = currentList.filter((listItem) => listItem[idKey] !== id);
+        if (nextList.length === currentList.length) {
           return state;
         }
 
-        return { [listKey]: currentList.filter((listItem) => listItem[idKey] !== id) } as Partial<T>;
+        return { [listKey]: nextList } as Partial<T>;
       }),
     reorder: (draggedId: V[IDK], targetId: V[IDK]) =>
       set((state) => {
         if (draggedId === targetId) return state;
 
         const list = readList(state);
-        const draggedIndex = list.findIndex((item) => item[idKey] === draggedId);
-        const targetIndex = list.findIndex((item) => item[idKey] === targetId);
+        let draggedIndex = -1;
+        let targetIndex = -1;
+        for (let i = 0; i < list.length; i++) {
+          const currentId = list[i][idKey];
+          if (currentId === draggedId) {
+            draggedIndex = i;
+          } else if (currentId === targetId) {
+            targetIndex = i;
+          }
+          if (draggedIndex !== -1 && targetIndex !== -1) {
+            break;
+          }
+        }
 
         if (draggedIndex === -1 || targetIndex === -1) return state;
 
@@ -143,14 +167,16 @@ export const createListHandlers = <T extends object, LK extends keyof T, IDK ext
 };
 
 export const persistStore = <T extends object, P>(useStore: UseBoundStore<StoreApi<T>>, options: PersistOptions<T, P>): void => {
-  const { key, context, pick, onHydrate, equalityFn = shallowEqual, shouldPersist, autoHydrate } = options;
+  const { key, context, pick, deserialize, onHydrate, equalityFn = shallowEqual, shouldPersist, autoHydrate } = options;
 
   // Every persisted store is created with the subscribeWithSelector middleware,
   // which widens subscribe to the (selector, listener) form used below.
   const subscribeSelection = useStore.subscribe as unknown as (selector: (state: T) => P, listener: (selected: P, previous: P) => void) => () => void;
 
+  let isHydrating = false;
+
   subscribeSelection(pick, (selectedState, previousSelectedState) => {
-    if (equalityFn(selectedState, previousSelectedState)) {
+    if (isHydrating || equalityFn(selectedState, previousSelectedState)) {
       return;
     }
 
@@ -163,9 +189,15 @@ export const persistStore = <T extends object, P>(useStore: UseBoundStore<StoreA
 
   if (autoHydrate) {
     queueMicrotask(() => {
-      const stored = storage.get<Partial<T>>(key, context);
-      if (stored) {
-        useStore.setState(stored as T);
+      const stored = storage.get<unknown>(key, context);
+      const patch = stored !== null ? (deserialize ? deserialize(stored) : (stored as Partial<T>)) : null;
+      if (patch) {
+        isHydrating = true;
+        try {
+          useStore.setState(patch);
+        } finally {
+          isHydrating = false;
+        }
       }
       onHydrate?.(useStore.getState());
     });

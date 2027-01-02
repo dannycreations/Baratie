@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { memo, useCallback, useMemo, useRef } from 'react';
 
 import { ingredientRegistry } from '../../app/container';
-import { groupAndFilterList } from '../../helpers/listHelper';
+import { groupAndFilterList, slugifyId } from '../../helpers/listHelper';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useSearch } from '../../hooks/useSearch';
 import { useIngredientStore } from '../../stores/useIngredientStore';
@@ -13,9 +13,13 @@ import { GroupListLayout } from '../shared/layout/ListLayout';
 import { Modal } from '../shared/Modal';
 import { ScrollArea } from '../shared/ScrollArea';
 
-import type { JSX } from 'react';
+import type { JSX, MouseEvent } from 'react';
 import type { IngredientProps } from '../../core/IngredientRegistry';
 import type { GroupListItem } from '../shared/layout/ListLayout';
+
+const stopPropagation = (event: MouseEvent<HTMLElement>): void => {
+  event.stopPropagation();
+};
 
 export const IngredientManager = memo((): JSX.Element => {
   const isModalOpen = useModalStore((state) => state.currentModal?.type === 'ingredient');
@@ -43,17 +47,19 @@ export const IngredientManager = memo((): JSX.Element => {
 
   const renderHeader = useCallback(
     (category: string, _items: ReadonlyArray<GroupListItem>): JSX.Element => {
-      const categoryId = `manager-category-${category.replace(/\s+/g, '-').toLowerCase()}`;
+      const categoryId = `manager-category-${slugifyId(category)}`;
       const isCategoryDisabled = disabledCategories.has(category);
 
       return (
         <div className="list-item-header">
-          <BooleanInput
-            id={`${categoryId}-toggle`}
-            checked={!isCategoryDisabled}
-            offBackgroundColor="bg-border-primary"
-            onChange={() => toggleCategory(category)}
-          />
+          <span className="inline-flex" onClick={stopPropagation}>
+            <BooleanInput
+              id={`${categoryId}-toggle`}
+              checked={!isCategoryDisabled}
+              offBackgroundColor="bg-border-primary"
+              onChange={() => toggleCategory(category)}
+            />
+          </span>
           <span className={cn('list-item-label', isCategoryDisabled ? 'text-content-disabled line-through' : 'text-content-secondary')}>
             {category}
           </span>
@@ -66,7 +72,7 @@ export const IngredientManager = memo((): JSX.Element => {
   const renderItemPrefix = useCallback(
     (ingredient: GroupListItem): JSX.Element => {
       const isCategoryDisabled = disabledCategories.has(ingredient.category);
-      const ingredientId = `manager-ingredient-${ingredient.name.replace(/\s+/g, '-').toLowerCase()}`;
+      const ingredientId = `manager-ingredient-${slugifyId(ingredient.id)}`;
       const isIngredientDisabled = disabledIngredients.has(ingredient.id);
 
       return (

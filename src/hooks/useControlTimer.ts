@@ -36,6 +36,7 @@ export const useControlTimer = ({ callback, duration, active = true, restartKey 
         // Clearing the start time keeps elapsed time from a consumed timer out of
         // the next activation; only a paused timer may resume a shortened window.
         startTimeRef.current = null;
+        remainingTimeRef.current = duration;
         callbackRef.current();
       }, remainingTimeRef.current);
     } else {

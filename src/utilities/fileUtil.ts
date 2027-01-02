@@ -1,29 +1,17 @@
 import { errorHandler } from '../app/container';
 import { AppError } from '../core/ErrorHandler';
 
-export const readFile = <T>(file: Readonly<File>, readMethod: 'readAsText' | 'readAsArrayBuffer', context: string): Promise<T> => {
-  return new Promise<T>((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      resolve(reader.result as T);
-    };
-
-    reader.onerror = () => {
-      const error = reader.error || new Error('Unknown error during file reading operation.');
-      reject(new AppError(`FileReader error: ${error.message}`, context, `Failed to read the file '${file.name}'.`, error));
-    };
-
-    reader.onabort = () => {
-      reject(new AppError('File reading was aborted.', context, `Reading of the file '${file.name}' was cancelled.`));
-    };
-
-    try {
-      reader[readMethod](file);
-    } catch (error) {
-      reject(new AppError(`Exception during ${readMethod} call: ${String(error)}`, context, `Could not read '${file.name}'.`, error));
-    }
-  });
+export const readFile = async <T>(file: Readonly<File>, readMethod: 'readAsText' | 'readAsArrayBuffer', context: string): Promise<T> => {
+  try {
+    return (readMethod === 'readAsText' ? await file.text() : await file.arrayBuffer()) as T;
+  } catch (error) {
+    throw new AppError(
+      `File read error (${readMethod}): ${error instanceof Error ? error.message : String(error)}`,
+      context,
+      `Failed to read the file '${file.name}'.`,
+      error,
+    );
+  }
 };
 
 export const sanitizeFileName = (name: string, fallbackName = 'file'): string => {

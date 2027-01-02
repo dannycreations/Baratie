@@ -31,8 +31,8 @@ export const FormLayout = ({
   return (
     <div className={cn(isRow ? 'flex-y-center justify-start gap-2' : 'stack-v-medium', className)}>
       {label ? (
-        <div className={cn(isRow ? 'flex-1-min-0' : '', labelWrapperClasses)}>
-          <label className="label-base">
+        <div className={cn(isRow && 'flex-1-min-0', labelWrapperClasses)}>
+          <label htmlFor={inputId} className="label-base">
             {description ? (
               <Tooltip content={description} position="top" tooltipClasses="max-w-[250px]" className="inline-block max-w-full">
                 {labelText}

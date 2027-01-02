@@ -37,20 +37,33 @@ export const splitLines = (text: string): string[] => {
 
 export const objectStringify = (data: unknown, space?: string | number): string => {
   if (data === null || data === undefined) return String(data);
-  if (typeof data !== 'object' && typeof data !== 'function') return String(data);
+  if (typeof data !== 'object') return String(data);
 
-  const cache = new Set<unknown>();
-  const replacer = (_key: string, value: unknown): unknown => {
-    if (isObjectLike(value)) {
-      if (cache.has(value)) return '[Circular]';
-      cache.add(value);
+  const ancestors: Array<object> = [];
+  const replacer = function (this: unknown, _key: string, value: unknown): unknown {
+    const normalized = value instanceof Error ? createErrorObject(value) : value;
+    if (!isObjectLike(normalized)) {
+      return normalized;
     }
-    return value instanceof Error ? createErrorObject(value) : value;
+
+    if (ancestors.length > 0) {
+      const parentIndex = ancestors.indexOf(this as object);
+      if (parentIndex !== -1) {
+        ancestors.length = parentIndex + 1;
+      }
+    }
+
+    if (ancestors.includes(normalized)) {
+      return '[Circular]';
+    }
+
+    ancestors.push(normalized);
+    return normalized;
   };
 
   try {
     const jsonString = JSON.stringify(data, replacer, space);
-    return jsonString.replace(REDACTION_PATTERN, '[REDACTED]');
+    return jsonString !== undefined ? jsonString.replace(REDACTION_PATTERN, '[REDACTED]') : 'undefined';
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e));
     const fallback: Record<string, unknown> = {

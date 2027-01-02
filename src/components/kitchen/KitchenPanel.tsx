@@ -14,56 +14,24 @@ import { SectionLayout } from '../shared/layout/SectionLayout';
 import { SpiceLayout } from '../shared/layout/SpiceLayout';
 
 import type { JSX, ReactNode, RefObject } from 'react';
-import type { InputPanelConfig, OutputPanelConfig, SpiceValue } from '../../core/IngredientRegistry';
+import type { SpiceValue } from '../../core/IngredientRegistry';
 import type { FilePickerRenderProps } from '../shared/input/FilePicker';
 
 interface KitchenPanelProps {
   readonly type: 'input' | 'output';
 }
 
-interface KitchenPanelSectionProps {
-  readonly data: string;
-}
-
-interface DefaultContentProps extends KitchenPanelSectionProps {
-  readonly config: InputPanelConfig | null;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
-  readonly onDataChange: (data: string) => void;
-  readonly onFileDrop: (file: File) => void;
-}
-
-interface OutputContentProps extends KitchenPanelSectionProps {
-  readonly config: OutputPanelConfig | null;
-}
-
-const DefaultContent = memo<DefaultContentProps>(({ config, data, textareaRef, onDataChange, onFileDrop }) => {
-  const isTextareaDisabled = config?.mode === 'textarea' && (config.disabled ?? false);
-  const placeholder = (config?.mode === 'textarea' && config.placeholder) || 'Place Raw Ingredients Here.';
-
-  return (
-    <TextareaInput
-      value={data}
-      disabled={isTextareaDisabled}
-      placeholder={placeholder}
-      showLineNumbers
-      wrapperClasses="flex-1-min-0"
-      onChange={onDataChange}
-      onFileDrop={onFileDrop}
-      textareaRef={textareaRef}
-    />
-  );
-});
-
-const OutputContent = memo<OutputContentProps>(({ config, data }) => {
-  const placeholder = (config?.mode === 'textarea' ? config.placeholder : undefined) || 'Your Results Will Be Presented Here.';
-  return <TextareaInput value={data} readOnly placeholder={placeholder} showLineNumbers wrapperClasses="flex-1-min-0" />;
+const OutputCopyButton = memo((): JSX.Element => {
+  const outputData = useKitchenStore((state) => state.outputData);
+  return <CopyButton textToCopy={outputData} tooltipPosition="left" />;
 });
 
 const OutputDataContent = memo((): ReactNode => {
   const config = useKitchenStore((state) => state.outputPanelConfig);
   const data = useKitchenStore((state) => state.outputData);
+  const placeholder = (config?.mode === 'textarea' ? config.placeholder : undefined) || 'Your Results Will Be Presented Here.';
 
-  return <OutputContent config={config} data={data} />;
+  return <TextareaInput value={data} readOnly placeholder={placeholder} showLineNumbers wrapperClasses="flex-1-min-0" />;
 });
 
 interface InputDataContentProps {
@@ -94,7 +62,21 @@ const InputDataContent = memo<InputDataContentProps>(({ onFileRead, textareaRef 
   );
 
   if (!(config?.mode === 'spiceEditor' && targetIngredient)) {
-    return <DefaultContent config={config} data={data} textareaRef={textareaRef} onDataChange={setInputData} onFileDrop={onFileRead} />;
+    const isTextareaDisabled = config?.mode === 'textarea' && (config.disabled ?? false);
+    const placeholder = (config?.mode === 'textarea' && config.placeholder) || 'Place Raw Ingredients Here.';
+
+    return (
+      <TextareaInput
+        value={data}
+        disabled={isTextareaDisabled}
+        placeholder={placeholder}
+        showLineNumbers
+        wrapperClasses="flex-1-min-0"
+        onChange={setInputData}
+        onFileDrop={onFileRead}
+        textareaRef={textareaRef}
+      />
+    );
   }
 
   const definition = ingredientRegistry.get(targetIngredient.ingredientId);
@@ -112,17 +94,14 @@ const InputDataContent = memo<InputDataContentProps>(({ onFileRead, textareaRef 
 });
 
 export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
-  const inputPanelConfig = useKitchenStore((state) => state.inputPanelConfig);
-  const outputPanelConfig = useKitchenStore((state) => state.outputPanelConfig);
+  const isInput = type === 'input';
+  const config = useKitchenStore((state) => (isInput ? state.inputPanelConfig : state.outputPanelConfig));
+  const isEmpty = useKitchenStore((state) => (isInput ? state.inputData.length === 0 : state.outputData.length === 0));
 
   const importOperationRef = useRef<number>(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const isInput = type === 'input';
-  const config = isInput ? inputPanelConfig : outputPanelConfig;
   const title = config?.title?.() || (isInput ? 'Input' : 'Output');
-
-  const data = useKitchenStore((state) => (isInput ? state.inputData : state.outputData));
 
   const handleFileRead = useCallback(async (file: File): Promise<void> => {
     const operationId = ++importOperationRef.current;
@@ -145,10 +124,11 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
   }, []);
 
   const handleDownloadOutput = useCallback((): void => {
-    const timestamp = new Date().toISOString().slice(0, 19).replace(/-/g, '').replace('T', '_').replace(/:/g, '');
+    const data = useKitchenStore.getState().outputData;
+    const timestamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '_');
     const fileName = `baratie_output_${timestamp}.txt`;
     triggerDownload(data, fileName);
-  }, [data]);
+  }, []);
 
   const renderFilePickerTrigger = useCallback(
     ({ trigger }: FilePickerRenderProps) => (
@@ -170,22 +150,22 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
           key="download-button"
           icon={<DownloadCloud size={ICON_SIZES.SM} />}
           variant="stealth"
-          disabled={data.length === 0}
+          disabled={isEmpty}
           tooltipContent="Save Output"
           tooltipPosition="left"
           onClick={handleDownloadOutput}
         />,
-        <CopyButton key="copy-button" textToCopy={data} tooltipPosition="left" />,
+        <OutputCopyButton key="copy-button" />,
       ];
 
-      if (outputPanelConfig?.mode === 'custom' && typeof outputPanelConfig.actions === 'function') {
-        return outputPanelConfig.actions(defaultOutputActions);
+      if (config?.mode === 'custom' && typeof config.actions === 'function') {
+        return config.actions(defaultOutputActions);
       }
 
       return defaultOutputActions;
     }
 
-    const showClearButton = !inputPanelConfig || (inputPanelConfig.mode === 'textarea' && inputPanelConfig.showClear);
+    const showClearButton = !config || (config.mode === 'textarea' && 'showClear' in config && config.showClear);
 
     const defaultInputActions: ReactNode[] = [
       <FilePicker key="file-picker" accept="*/*" onFileSelect={handleFileRead}>
@@ -199,7 +179,7 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
           key="clear-button"
           icon={<Trash2 size={ICON_SIZES.SM} />}
           variant="danger"
-          disabled={data.length === 0}
+          disabled={isEmpty}
           tooltipContent="Clear Input"
           tooltipPosition="left"
           onClick={handleClearInput}
@@ -207,20 +187,20 @@ export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {
       );
     }
 
-    if (inputPanelConfig?.mode === 'custom' && typeof inputPanelConfig.actions === 'function') {
-      return inputPanelConfig.actions(defaultInputActions);
+    if (config?.mode === 'custom' && typeof config.actions === 'function') {
+      return config.actions(defaultInputActions);
     }
 
     return defaultInputActions;
-  }, [data, handleClearInput, handleDownloadOutput, handleFileRead, inputPanelConfig, isInput, outputPanelConfig, renderFilePickerTrigger]);
+  }, [config, handleClearInput, handleDownloadOutput, handleFileRead, isEmpty, isInput, renderFilePickerTrigger]);
 
   const renderContent = useMemo((): ReactNode => {
-    if (inputPanelConfig?.mode === 'custom' && typeof inputPanelConfig.content === 'function') {
-      return inputPanelConfig.content();
+    if (config?.mode === 'custom' && typeof config.content === 'function') {
+      return config.content();
     }
 
-    return type === 'output' ? <OutputDataContent /> : <InputDataContent onFileRead={handleFileRead} textareaRef={inputRef} />;
-  }, [inputPanelConfig, type, handleFileRead]);
+    return isInput ? <InputDataContent onFileRead={handleFileRead} textareaRef={inputRef} /> : <OutputDataContent />;
+  }, [config, isInput, handleFileRead]);
 
   return (
     <SectionLayout headerLeft={title} headerRight={renderActions} className="panel-half-height" contentClasses="flex-col-gap-2 h-full">

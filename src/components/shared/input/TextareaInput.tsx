@@ -2,12 +2,14 @@ import { cn } from 'cn';
 import { memo, useCallback, useRef, useState } from 'react';
 
 import { useDropZone } from '../../../hooks/useDropZone';
-import { useLineNumber } from '../../../hooks/useLineNumber';
+import { OVERSCAN_LINES, useLineNumber } from '../../../hooks/useLineNumber';
 import { DropZoneLayout } from '../layout/DropZoneLayout';
 
 import type { ChangeEvent, JSX, RefObject, UIEvent } from 'react';
 
+const canAcceptFile = (dt: DataTransfer): boolean => dt.types.includes('Files');
 const extractFirstFile = (dt: DataTransfer): File | undefined => dt.files?.[0];
+const SCROLL_UPDATE_ROW_THRESHOLD = OVERSCAN_LINES / 2;
 
 interface TextareaInputProps {
   readonly value: string;
@@ -40,13 +42,17 @@ export const TextareaInput = memo<TextareaInputProps>(
     const lineNumbersRef = useRef<HTMLDivElement>(null);
     const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
     const textareaRef = externalRef || internalTextareaRef;
+    const lastScrollRowRef = useRef(0);
+    const lineHeightRef = useRef(0);
 
     const [scrollTop, setScrollTop] = useState(0);
 
     const virtualizedLines = useLineNumber({ value, showLineNumbers, textareaRef, scrollTop });
+    lineHeightRef.current = virtualizedLines.lineHeight;
 
     const { isDragOver, dropZoneProps } = useDropZone<File, HTMLDivElement>({
       disabled: disabled || !onFileDrop,
+      canAccept: canAcceptFile,
       onExtract: extractFirstFile,
       onDrop: onFileDrop,
     });
@@ -60,11 +66,29 @@ export const TextareaInput = memo<TextareaInputProps>(
 
     const handleScroll = useCallback(
       (event: UIEvent<HTMLTextAreaElement>): void => {
+        if (!showLineNumbers) {
+          return;
+        }
         const newScrollTop = event.currentTarget.scrollTop;
-        if (showLineNumbers) {
-          if (lineNumbersRef.current) {
-            lineNumbersRef.current.scrollTop = newScrollTop;
-          }
+        if (lineNumbersRef.current) {
+          lineNumbersRef.current.scrollTop = newScrollTop;
+        }
+
+        const lineHeight = lineHeightRef.current;
+        if (lineHeight <= 0) {
+          setScrollTop(newScrollTop);
+          return;
+        }
+
+        if (newScrollTop === 0 && lastScrollRowRef.current !== 0) {
+          lastScrollRowRef.current = 0;
+          setScrollTop(0);
+          return;
+        }
+
+        const newRow = Math.floor(newScrollTop / lineHeight);
+        if (Math.abs(newRow - lastScrollRowRef.current) >= SCROLL_UPDATE_ROW_THRESHOLD) {
+          lastScrollRowRef.current = newRow;
           setScrollTop(newScrollTop);
         }
       },

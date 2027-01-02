@@ -13,6 +13,12 @@ export interface GitHubRepoInfo {
   readonly ref: string;
 }
 
+export interface LoadExtensionOptions {
+  readonly repoInfo?: GitHubRepoInfo;
+  readonly previousIngredients?: ReadonlyArray<string>;
+  readonly onProgress?: (progress: number) => void;
+}
+
 const EXTENSION_CACHE_MS = 86_400_000;
 const GH_URL_SHORTHAND_REGEX =
   /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/tree\/|@|#)([\w.-]+))?\/?$|^([\w.-]+)\/([\w.-]+)(?:(?:@|#)([\w.-]+))?$/;
@@ -65,6 +71,9 @@ export type Extension = BaseExtension &
     readonly manifest?: ExtensionManifest;
   };
 
+export const isModuleEntry = (entry: Extension['entry']): entry is Array<ManifestModule> =>
+  Array.isArray(entry) && entry.length > 0 && isObjectLike(entry[0]);
+
 const executeScript = (scriptContent: string, api: typeof window.Baratie): void => {
   try {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -106,6 +115,8 @@ export const isCacheValid = (fetchedAt?: number): boolean => {
 
 export const parseGitHubUrl = (url: string): GitHubRepoInfo | null => {
   const trimmedUrl = url.trim();
+  if (!trimmedUrl) return null;
+
   const match = trimmedUrl.match(GH_URL_SHORTHAND_REGEX);
   if (!match) return null;
 
@@ -120,9 +131,7 @@ export const parseGitHubUrl = (url: string): GitHubRepoInfo | null => {
 export const formatGitHubRepoId = (repoInfo: GitHubRepoInfo): string => `${repoInfo.owner}/${repoInfo.repo}@${repoInfo.ref}`;
 
 export const fetchAndValidateManifest = async (repoInfo: GitHubRepoInfo): Promise<ExtensionManifest> => {
-  const repo = `${repoInfo.owner}/${repoInfo.repo}`;
-  const targetUrl = `https://raw.githubusercontent.com/${repo}/${repoInfo.ref}/manifest.json?t=${Date.now()}`;
-  const response = await fetch(targetUrl, { cache: 'reload' });
+  const response = await fetchProvider(repoInfo, 'manifest.json');
   if (!response.ok) {
     throw new Error('Could not fetch manifest');
   }
@@ -138,36 +147,40 @@ export const fetchAndValidateManifest = async (repoInfo: GitHubRepoInfo): Promis
 export const loadAndExecuteExtension = async (
   extension: Readonly<Extension>,
   getStore: () => ExtensionState,
-  onProgress?: (progress: number) => void,
+  options: LoadExtensionOptions = {},
 ): Promise<void> => {
   const { id, name, entry, scripts: cachedScripts } = extension;
+  const { previousIngredients, onProgress } = options;
 
-  const repoInfo = parseGitHubUrl(id);
-  if (!repoInfo) {
-    getStore().setExtensionStatus(id, 'error', ['Invalid GitHub URL format.']);
-    return;
-  }
-
-  let entryPointsOrModules: ReadonlyArray<string | ManifestModule>;
+  let rawEntryPoints: ReadonlyArray<string>;
   if (Array.isArray(entry)) {
-    entryPointsOrModules = entry;
+    rawEntryPoints = isModuleEntry(entry) ? entry.map((m) => m.entry) : (entry as ReadonlyArray<string>);
   } else if (entry) {
-    entryPointsOrModules = [entry];
+    rawEntryPoints = [entry];
   } else {
-    entryPointsOrModules = Object.keys(cachedScripts ?? {});
+    rawEntryPoints = Object.keys(cachedScripts ?? {});
   }
 
-  if (entryPointsOrModules.length === 0) {
-    getStore().setExtensionStatus(id, 'error', ['Extension is missing entry point(s) in its manifest or cache.']);
+  const entryPoints: Array<string> = [];
+  const seenEntries = new Set<string>();
+  for (const ep of rawEntryPoints) {
+    const trimmed = ep.trim();
+    if (trimmed && !seenEntries.has(trimmed)) {
+      seenEntries.add(trimmed);
+      entryPoints.push(trimmed);
+    }
+  }
+
+  if (entryPoints.length === 0) {
+    getStore().upsert({ id, status: 'error', errors: ['Extension is missing entry point(s) in its manifest or cache.'] });
     return;
   }
 
-  let entryPoints: ReadonlyArray<string> = [];
-  const firstElement = entryPointsOrModules[0];
-  if (isObjectLike(firstElement)) {
-    entryPoints = (entryPointsOrModules as ReadonlyArray<ManifestModule>).map((m) => m.entry);
-  } else {
-    entryPoints = entryPointsOrModules as ReadonlyArray<string>;
+  const scriptsToFetch = entryPoints.filter((ep) => !cachedScripts?.[ep]);
+  const repoInfo = options.repoInfo ?? parseGitHubUrl(id);
+  if (scriptsToFetch.length > 0 && !repoInfo) {
+    getStore().upsert({ id, status: 'error', errors: ['Invalid GitHub URL format.'] });
+    return;
   }
 
   const newlyRegisteredKeys: Array<string> = [];
@@ -187,43 +200,42 @@ export const loadAndExecuteExtension = async (
     } as IngredientRegistry,
   };
 
-  const scriptsToFetch = entryPoints.filter((ep) => ep.trim() && !cachedScripts?.[ep]);
-
   let completedSteps = 0;
   const totalSteps = scriptsToFetch.length + entryPoints.length;
 
-  const incrementProgress = () => {
+  const incrementProgress = (): void => {
     completedSteps++;
     onProgress?.(totalSteps > 0 ? completedSteps / totalSteps : 1);
   };
 
-  const fetchPromises = scriptsToFetch.map(async (entryPoint) => {
-    try {
-      const response = await fetchProvider(repoInfo, entryPoint);
+  if (scriptsToFetch.length > 0 && repoInfo) {
+    await Promise.all(
+      scriptsToFetch.map(async (entryPoint) => {
+        try {
+          const response = await fetchProvider(repoInfo, entryPoint);
 
-      if (!response.ok) {
-        throw new Error(`Fetch failed: ${response.statusText}`);
-      }
+          if (!response.ok) {
+            throw new Error(`Fetch failed: ${response.statusText}`);
+          }
 
-      const content = await response.text();
-      fetchedScripts[entryPoint] = content;
-    } catch (error) {
-      logger.warn(`Failed to fetch script '${entryPoint}':`, error);
-    } finally {
-      incrementProgress();
+          fetchedScripts[entryPoint] = await response.text();
+        } catch (error) {
+          logger.warn(`Failed to fetch script '${entryPoint}':`, error);
+        } finally {
+          incrementProgress();
+        }
+      }),
+    );
+
+    if (!getStore().extensions.some((ext) => ext.id === id)) {
+      logger.info(`Extension '${name || id}' was removed during load. Aborting update.`);
+      return;
     }
-  });
-
-  await Promise.all(fetchPromises);
+  }
 
   try {
     ingredientRegistry.startBatch();
     for (const entryPoint of entryPoints) {
-      if (!entryPoint.trim()) {
-        incrementProgress();
-        continue;
-      }
-
       try {
         const scriptContent = cachedScripts?.[entryPoint] || fetchedScripts[entryPoint];
 
@@ -239,33 +251,33 @@ export const loadAndExecuteExtension = async (
 
       incrementProgress();
     }
+
+    if (previousIngredients && previousIngredients.length > 0) {
+      const newlyRegisteredSet = new Set(newlyRegisteredKeys);
+      const staleIngredients = previousIngredients.filter((key) => !newlyRegisteredSet.has(key));
+      if (staleIngredients.length > 0) {
+        ingredientRegistry.unregister(staleIngredients);
+      }
+    }
   } finally {
     ingredientRegistry.endBatch();
   }
 
-  if (!getStore().extensions.some((ext) => ext.id === id)) {
-    logger.info(`Extension '${name || id}' was removed during load. Aborting update and cleaning up registered ingredients.`);
-
-    if (newlyRegisteredKeys.length > 0) {
-      ingredientRegistry.unregister(newlyRegisteredKeys);
-    }
-
-    return;
-  }
-
-  if (Object.keys(fetchedScripts).length > 0) {
-    getStore().upsert({ id, scripts: { ...cachedScripts, ...fetchedScripts } });
-  }
-
-  if (newlyRegisteredKeys.length > 0) {
-    getStore().setIngredients(id, newlyRegisteredKeys);
-  }
-
+  const hasFetchedScripts = Object.keys(fetchedScripts).length > 0;
+  const shouldStampFetchedAt = hasFetchedScripts || extension.fetchedAt === undefined;
   let finalStatus: Extension['status'] = 'error';
   if (successCount > 0) {
     finalStatus = errorLogs.length > 0 ? 'partial' : 'loaded';
   }
-  getStore().setExtensionStatus(id, finalStatus, errorLogs);
+
+  getStore().upsert({
+    id,
+    status: finalStatus,
+    errors: errorLogs,
+    ingredients: newlyRegisteredKeys,
+    ...(hasFetchedScripts && { scripts: { ...cachedScripts, ...fetchedScripts } }),
+    ...((finalStatus === 'loaded' || finalStatus === 'partial') && shouldStampFetchedAt && { fetchedAt: Date.now() }),
+  });
 
   const nameForLog = name || id;
 
@@ -279,9 +291,7 @@ export const loadAndExecuteExtension = async (
     return;
   }
 
-  if (finalStatus === 'error') {
-    logger.error(`Extension '${nameForLog}' failed to load with ${errorLogs.length} error(s).`, errorLogs);
-  }
+  logger.error(`Extension '${nameForLog}' failed to load with ${errorLogs.length} error(s).`, errorLogs);
 };
 
 const areEntriesEqual = (a: Extension['entry'], b: Extension['entry']): boolean => {

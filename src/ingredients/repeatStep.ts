@@ -90,13 +90,15 @@ export const REPEAT_STEP_DEF: IngredientDefinition<RepeatStepSpices> = {
       return input.update('');
     }
 
+    const processedDelimiter = delimiter.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+
     for (let attempt = 0; attempt <= retriesOnError; attempt++) {
       try {
         const collectedOutputs: Array<string> = [];
 
         for (let repetitionIndex = 0; repetitionIndex < repeatCount; repetitionIndex++) {
           const { result: output, error } = await errorHandler.attemptAsync(
-            () => kitchen.executeSubRecipe(ingredientsToRepeat, initialInput, context),
+            () => kitchen.executeSubRecipe(ingredientsToRepeat, initialInput),
             `Ingredient: ${ingredientDisplayName} > Repetition ${repetitionIndex + 1} (Attempt ${attempt + 1})`,
             {
               genericMessage: `An error occurred during repetition ${repetitionIndex + 1} for '${ingredientDisplayName}'.`,
@@ -108,14 +110,9 @@ export const REPEAT_STEP_DEF: IngredientDefinition<RepeatStepSpices> = {
             throw error;
           }
 
-          if (output === null) {
-            continue;
-          }
-
           collectedOutputs.push(output);
         }
 
-        const processedDelimiter = delimiter.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
         return input.update(collectedOutputs.join(processedDelimiter));
       } catch (error) {
         const isLastAttempt = attempt >= retriesOnError;

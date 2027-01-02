@@ -50,21 +50,25 @@ export const Modal = ({ isOpen, onClose, onExited, title, children, headerAction
 
   const prevIsOpen = useRef(isOpen);
   useLayoutEffect(() => {
-    setIsClosing(prevIsOpen.current && !isOpen);
+    if (prevIsOpen.current === isOpen) {
+      return;
+    }
     prevIsOpen.current = isOpen;
+    setIsClosing(!isOpen);
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) {
-      const timerId = window.setTimeout(() => {
-        setIsClosing(false);
-        onExitedRef.current?.();
-      }, MODAL_SHOW_MS);
-      return () => {
-        clearTimeout(timerId);
-      };
+    if (!isClosing) {
+      return;
     }
-  }, [isOpen]);
+    const timerId = window.setTimeout(() => {
+      setIsClosing(false);
+      onExitedRef.current?.();
+    }, MODAL_SHOW_MS);
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [isClosing]);
 
   useEffect(() => {
     if (isOpen) {

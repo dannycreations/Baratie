@@ -1,6 +1,7 @@
 import { memo, useCallback } from 'react';
 
 import { useSettingStore } from '../../stores/useSettingStore';
+import { cancelPendingWrites } from '../../utilities/storeUtil';
 import { ConfirmButton } from '../shared/Button';
 import { BooleanInput } from '../shared/input/BooleanInput';
 import { FormLayout } from '../shared/layout/FormLayout';
@@ -14,6 +15,7 @@ export const GeneralTab = memo((): JSX.Element => {
   const setPersistRecipe = useSettingStore((state) => state.setPersistRecipe);
 
   const handleResetApp = useCallback((): void => {
+    cancelPendingWrites();
     localStorage.clear();
     window.location.reload();
   }, []);

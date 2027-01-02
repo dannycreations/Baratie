@@ -57,8 +57,16 @@ export class TaskRegistry {
     logger.info('Starting application initialization sequence.');
 
     try {
-      const preTasks = this.userTasks.filter((task) => task.type === 'preInit');
-      const postTasks = this.userTasks.filter((task) => task.type === 'postInit');
+      const preTasks: Array<InitializationTask> = [];
+      const postTasks: Array<InitializationTask> = [];
+      for (const task of this.userTasks) {
+        if (task.type === 'postInit') {
+          postTasks.push(task);
+        } else {
+          preTasks.push(task);
+        }
+      }
+
       const taskStore = useTaskStore.getState();
 
       const runTask = async (task: InitializationTask): Promise<void> => {
@@ -75,14 +83,30 @@ export class TaskRegistry {
         }
       };
 
-      const runTaskGroup = async (tasks: ReadonlyArray<InitializationTask>) => {
-        for (const task of tasks.filter((t) => !t.isConcurrent)) {
-          taskStore.setLoadingMessage(task.message);
-          await runTask(task);
-          await new Promise((resolve) => setTimeout(resolve, 10));
+      const runTaskGroup = async (tasks: ReadonlyArray<InitializationTask>): Promise<void> => {
+        const sequential: Array<InitializationTask> = [];
+        const concurrent: Array<InitializationTask> = [];
+
+        for (const task of tasks) {
+          if (task.isConcurrent) {
+            concurrent.push(task);
+          } else {
+            sequential.push(task);
+          }
         }
 
-        await Promise.all(tasks.filter((t) => t.isConcurrent).map(runTask));
+        for (let i = 0; i < sequential.length; i++) {
+          const task = sequential[i];
+          taskStore.setLoadingMessage(task.message);
+          await runTask(task);
+          if (i < sequential.length - 1) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+
+        if (concurrent.length > 0) {
+          await Promise.all(concurrent.map(runTask));
+        }
       };
 
       await runTaskGroup(preTasks);

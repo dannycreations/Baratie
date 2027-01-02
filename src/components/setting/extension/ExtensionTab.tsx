@@ -37,10 +37,11 @@ export const ExtensionTab = memo((): JSX.Element => {
     }
   }, [extensions, openModal]);
 
-  const isValidUrl = useMemo(() => {
-    const trimmedUrl = url.trim();
-    return !!trimmedUrl && !!parseGitHubUrl(trimmedUrl);
-  }, [url]);
+  const isValidUrl = useMemo(() => !!parseGitHubUrl(url), [url]);
+
+  const handleClear = useCallback((): void => {
+    setUrl('');
+  }, []);
 
   const handleAdd = useCallback(async (): Promise<void> => {
     if (!isValidUrl || isLoading) {
@@ -99,7 +100,7 @@ export const ExtensionTab = memo((): JSX.Element => {
           showClearButton
           onChange={setUrl}
           onKeyDown={handleKeyDown}
-          onClear={() => setUrl('')}
+          onClear={handleClear}
         />
         <Button icon={<GitMerge size={ICON_SIZES.MD} />} loading={isLoading} disabled={!isValidUrl} onClick={handleAdd}>
           Add

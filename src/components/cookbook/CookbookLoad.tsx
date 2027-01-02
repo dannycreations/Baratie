@@ -15,19 +15,20 @@ interface CookbookLoadProps extends CookbookItemHandlers {
   readonly recipes: ReadonlyArray<RecipebookItem>;
   readonly totalRecipes: number;
   readonly query: string;
+  readonly highlightQuery: string;
   readonly searchRef: RefObject<HTMLInputElement | null>;
   readonly onQueryChange: (value: string) => void;
   readonly onClear: () => void;
 }
 
 export const CookbookLoad = memo<CookbookLoadProps>(
-  ({ query, onQueryChange, onClear, recipes, totalRecipes, onLoad, onDelete, searchRef }): JSX.Element => {
+  ({ query, highlightQuery, onQueryChange, onClear, recipes, totalRecipes, onLoad, onDelete, searchRef }): JSX.Element => {
     const listContent = useMemo(() => {
       if (recipes.length > 0) {
         return (
           <ul className="list-container">
             {recipes.map((recipe) => (
-              <CookbookItem key={recipe.id} recipe={recipe} onDelete={onDelete} onLoad={onLoad} query={query} />
+              <CookbookItem key={recipe.id} recipe={recipe} onDelete={onDelete} onLoad={onLoad} query={highlightQuery} />
             ))}
           </ul>
         );
@@ -42,7 +43,7 @@ export const CookbookLoad = memo<CookbookLoadProps>(
           {totalRecipes === 0 ? 'Build a recipe and save it to your cookbook!' : `No recipes found for "${query}".`}
         </EmptyView>
       );
-    }, [recipes, onDelete, onLoad, query, totalRecipes]);
+    }, [recipes, onDelete, onLoad, query, highlightQuery, totalRecipes]);
 
     return (
       <div className="flex-col-gap-2 h-full">

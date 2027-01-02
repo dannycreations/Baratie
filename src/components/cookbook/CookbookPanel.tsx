@@ -117,6 +117,15 @@ export const CookbookPanel = memo((): JSX.Element | null => {
     [closeModal, load],
   );
 
+  const handleClearName = useCallback((): void => {
+    setName('');
+  }, [setName]);
+
+  const handleExited = useCallback((): void => {
+    setName('');
+    onClear();
+  }, [setName, onClear]);
+
   const title = activeMode === 'save' ? 'Add to Cookbook' : 'Open from Cookbook';
 
   const headerActions = useMemo(() => {
@@ -134,7 +143,7 @@ export const CookbookPanel = memo((): JSX.Element | null => {
           nameRef={nameRef}
           nameInput={nameInput}
           onNameChange={setName}
-          onClear={() => setName('')}
+          onClear={handleClearName}
           onSave={handleSave}
         />
       );
@@ -142,6 +151,7 @@ export const CookbookPanel = memo((): JSX.Element | null => {
     return (
       <CookbookLoad
         query={query}
+        highlightQuery={deferredQuery}
         recipes={filteredRecipes}
         searchRef={searchRef}
         totalRecipes={recipes.length}
@@ -156,8 +166,10 @@ export const CookbookPanel = memo((): JSX.Element | null => {
     isRecipeEmpty,
     nameInput,
     setName,
+    handleClearName,
     handleSave,
     query,
+    deferredQuery,
     onQueryChange,
     onClear,
     filteredRecipes,
@@ -167,17 +179,7 @@ export const CookbookPanel = memo((): JSX.Element | null => {
   ]);
 
   return (
-    <Modal
-      isOpen={isModalOpen}
-      size="lg"
-      title={title}
-      headerActions={headerActions}
-      onClose={closeModal}
-      onExited={() => {
-        setName('');
-        onClear();
-      }}
-    >
+    <Modal isOpen={isModalOpen} size="lg" title={title} headerActions={headerActions} onClose={closeModal} onExited={handleExited}>
       {bodyContent}
     </Modal>
   );

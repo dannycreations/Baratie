@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { groupAndFilterList } from '../../../helpers/listHelper';
+import { isModuleEntry } from '../../../helpers/extensionHelper';
+import { groupAndFilterList, slugifyId } from '../../../helpers/listHelper';
 import { useAutoFocus } from '../../../hooks/useAutoFocus';
 import { useSearch } from '../../../hooks/useSearch';
 import { useExtensionStore } from '../../../stores/useExtensionStore';
@@ -13,11 +14,15 @@ import { GroupListLayout } from '../../shared/layout/ListLayout';
 import { Modal } from '../../shared/Modal';
 import { ScrollArea } from '../../shared/ScrollArea';
 
-import type { JSX } from 'react';
+import type { JSX, MouseEvent } from 'react';
 import type { ManifestModule } from '../../../helpers/extensionHelper';
 import type { GroupListItem } from '../../shared/layout/ListLayout';
 
-type ModuleIngredient = ManifestModule & { id: string };
+type ModuleIngredient = ManifestModule & { readonly id: string };
+
+const stopPropagation = (event: MouseEvent<HTMLElement>): void => {
+  event.stopPropagation();
+};
 
 export const ExtensionManager = memo((): JSX.Element | null => {
   const currentModal = useModalStore((state) => state.currentModal);
@@ -37,13 +42,14 @@ export const ExtensionManager = memo((): JSX.Element | null => {
 
   useAutoFocus(searchRef, isModalOpen);
 
-  const manifestModules = useMemo(() => {
+  const manifestModules = useMemo((): ReadonlyArray<ManifestModule> => {
     const entry = pendingSelection?.manifest.entry;
-    if (Array.isArray(entry) && (entry.length === 0 || typeof entry[0] === 'object')) {
-      return entry as ManifestModule[];
-    }
-    return [];
+    return isModuleEntry(entry) ? entry : [];
   }, [pendingSelection]);
+
+  const modulesWithIds = useMemo((): ReadonlyArray<ModuleIngredient> => {
+    return manifestModules.map((module) => ({ ...module, id: module.entry }));
+  }, [manifestModules]);
 
   useEffect(() => {
     if (pendingSelection) {
@@ -52,10 +58,8 @@ export const ExtensionManager = memo((): JSX.Element | null => {
   }, [pendingSelection, manifestModules]);
 
   const filteredGroupedModules = useMemo(() => {
-    const modulesWithIds: Array<ModuleIngredient> = manifestModules.map((module) => ({ ...module, id: module.entry }));
-
     return groupAndFilterList(modulesWithIds, (module) => module.category, deferredQuery);
-  }, [manifestModules, deferredQuery]);
+  }, [modulesWithIds, deferredQuery]);
 
   const handleToggleModule = useCallback((entry: string): void => {
     setSelectedEntries((prev) => toggleSetItem(prev, entry));
@@ -104,7 +108,7 @@ export const ExtensionManager = memo((): JSX.Element | null => {
   const renderItemPrefix = useCallback(
     (item: GroupListItem): JSX.Element => (
       <BooleanInput
-        id={`module-select-${item.id}`}
+        id={`module-select-${slugifyId(item.id)}`}
         checked={selectedEntries.has(item.id)}
         disabled={isLoading}
         onChange={() => {
@@ -117,12 +121,14 @@ export const ExtensionManager = memo((): JSX.Element | null => {
 
   const renderHeader = useCallback(
     (category: string, items: ReadonlyArray<GroupListItem>): JSX.Element => {
-      const categoryId = `install-category-${category.replace(/\s+/g, '-').toLowerCase()}`;
+      const categoryId = `install-category-${slugifyId(category)}`;
       const areAllSelected = items.length > 0 && items.every((item) => selectedEntries.has(item.id));
 
       return (
         <div className="flex-y-center min-w-0 gap-2">
-          <BooleanInput id={`${categoryId}-toggle`} checked={areAllSelected} disabled={isLoading} onChange={() => handleToggleCategory(items)} />
+          <span className="inline-flex" onClick={stopPropagation}>
+            <BooleanInput id={`${categoryId}-toggle`} checked={areAllSelected} disabled={isLoading} onChange={() => handleToggleCategory(items)} />
+          </span>
           <span className="cursor-pointer truncate font-medium text-content-secondary list-item-interactive">{category}</span>
         </div>
       );

@@ -5,6 +5,7 @@ import type { DragEvent } from 'react';
 interface DropZoneProps<T> {
   readonly disabled?: boolean;
   readonly effect?: 'copy' | 'move' | 'link';
+  readonly canAccept?: (dataTransfer: DataTransfer) => boolean;
   readonly onDrop?: (data: T) => void;
   readonly onExtract: (dataTransfer: DataTransfer) => T | undefined;
 }
@@ -20,6 +21,7 @@ interface DropZoneReturn<E extends HTMLElement> {
 }
 
 export const useDropZone = <T, E extends HTMLElement>({
+  canAccept,
   onExtract,
   onDrop,
   disabled = false,
@@ -27,16 +29,21 @@ export const useDropZone = <T, E extends HTMLElement>({
 }: DropZoneProps<T>): DropZoneReturn<E> => {
   const [isDragOver, setIsDragOver] = useState(false);
 
+  const accepts = useCallback(
+    (dataTransfer: DataTransfer): boolean => (canAccept ? canAccept(dataTransfer) : onExtract(dataTransfer) !== undefined),
+    [canAccept, onExtract],
+  );
+
   const handleDragEnter = useCallback(
     (event: DragEvent<E>): void => {
-      if (disabled || onExtract(event.dataTransfer) === undefined) {
+      if (disabled || !accepts(event.dataTransfer)) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
       setIsDragOver(true);
     },
-    [disabled, onExtract],
+    [disabled, accepts],
   );
 
   const handleDragLeave = useCallback((event: DragEvent<E>): void => {
@@ -53,10 +60,9 @@ export const useDropZone = <T, E extends HTMLElement>({
       event.preventDefault();
       event.stopPropagation();
 
-      const acceptsData = !disabled && onExtract(event.dataTransfer) !== undefined;
-      event.dataTransfer.dropEffect = acceptsData ? effect : 'none';
+      event.dataTransfer.dropEffect = !disabled && accepts(event.dataTransfer) ? effect : 'none';
     },
-    [disabled, onExtract, effect],
+    [disabled, accepts, effect],
   );
 
   const handleDrop = useCallback(

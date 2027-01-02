@@ -23,6 +23,7 @@ import { isString } from '../utilities/objectUtil';
 import { errorHandler, ingredientRegistry, kitchen, taskRegistry } from './container';
 
 import type { JSX } from 'react';
+import type { GitHubRepoInfo } from '../helpers/extensionHelper';
 
 export interface BaratieOptions {
   readonly disableIngredients?: boolean;
@@ -35,7 +36,7 @@ const Baratie = (): JSX.Element => {
   const isDragging = useDragMoveStore((state) => !!state.draggedItemId);
 
   useEffect(() => {
-    const root = window.document.documentElement;
+    const root = document.documentElement;
     root.classList.remove('light', 'dark');
     root.classList.add(theme);
   }, [theme]);
@@ -109,48 +110,54 @@ export const createRoot = (element: HTMLElement | null, options: Readonly<Barati
       message: 'Gathering exotic provisions...',
       isConcurrent: true,
       handler: async () => {
-        const { add, extensions } = useExtensionStore.getState();
+        const { refresh, extensions } = useExtensionStore.getState();
         const { setLoadingMessage } = useTaskStore.getState();
-        const extensionsToLoad = (Array.isArray(defaultExtensions) ? defaultExtensions : [defaultExtensions]).filter(isString);
-        const totalExtensions = extensionsToLoad.length;
+        const rawExtensions = Array.isArray(defaultExtensions) ? defaultExtensions : [defaultExtensions];
+        const seenIds = new Set(extensions.map((ext) => ext.id));
+        const targets: Array<{ readonly id: string; readonly repoInfo: GitHubRepoInfo }> = [];
 
+        for (const raw of rawExtensions) {
+          if (!isString(raw)) {
+            continue;
+          }
+          const repoInfo = parseGitHubUrl(raw);
+          if (!repoInfo) {
+            continue;
+          }
+          const id = formatGitHubRepoId(repoInfo);
+          if (seenIds.has(id)) {
+            continue;
+          }
+          seenIds.add(id);
+          targets.push({ id, repoInfo });
+        }
+
+        const totalExtensions = targets.length;
         if (totalExtensions === 0) {
           return;
         }
 
-        const progressMap = new Array(totalExtensions).fill(0);
+        const progressMap = new Array<number>(totalExtensions).fill(0);
+        let totalProgress = 0;
 
-        const updateProgress = (index: number, p: number) => {
+        const updateProgress = (index: number, p: number): void => {
+          totalProgress += p - progressMap[index];
           progressMap[index] = p;
-          const totalProgress = progressMap.reduce((acc, curr) => acc + curr, 0);
           const percent = Math.min(100, Math.round((totalProgress / totalExtensions) * 100));
           setLoadingMessage(`Gathering exotic provisions... ${percent}%`);
         };
 
-        const loadPromises = extensionsToLoad.map(async (url, index) => {
-          const repoInfo = parseGitHubUrl(url);
-
-          if (!repoInfo) {
+        await Promise.all(
+          targets.map(async (target, index) => {
+            await refresh(target.id, {
+              force: true,
+              context: 'add',
+              repoInfo: target.repoInfo,
+              onProgress: (p) => updateProgress(index, p),
+            });
             updateProgress(index, 1);
-            return;
-          }
-
-          const repoName = formatGitHubRepoId(repoInfo);
-
-          if (extensions.some((ext) => ext.id === repoName)) {
-            updateProgress(index, 1);
-            return;
-          }
-
-          await add(url, {
-            force: true,
-            onProgress: (p) => updateProgress(index, p),
-          });
-
-          updateProgress(index, 1);
-        });
-
-        await Promise.all(loadPromises);
+          }),
+        );
       },
     });
   }

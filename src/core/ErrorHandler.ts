@@ -1,3 +1,4 @@
+import { ERROR_NOTIFICATION_SHOW_MS } from '../app/constants';
 import { logger } from '../app/container';
 import { useNotificationStore } from '../stores/useNotificationStore';
 import { objectStringify } from '../utilities/errorUtil';
@@ -23,14 +24,12 @@ export interface ErrorOptions {
   readonly shouldNotify?: boolean;
 }
 
-interface AttemptResult<T> {
-  readonly result: T | null;
-  readonly error: AppError | null;
-}
+export type AttemptResult<T> = { readonly result: T; readonly error: null } | { readonly result: null; readonly error: AppError };
 
 export class ErrorHandler {
+  private static readonly DEFAULT_MESSAGE = 'An unexpected error occurred. Please try again, or check the console for details.';
   private static readonly DEFAULT_ERROR_CONFIG: Readonly<ErrorOptions> = {
-    defaultMessage: 'An unexpected error occurred. Please try again, or check the console for details.',
+    defaultMessage: ErrorHandler.DEFAULT_MESSAGE,
     shouldLog: true,
     shouldNotify: true,
   };
@@ -65,9 +64,9 @@ export class ErrorHandler {
 
   public handle(error: unknown, callerContext?: string, options: Partial<ErrorOptions> = {}): AppError {
     const handlerOptions = { ...ErrorHandler.DEFAULT_ERROR_CONFIG, ...options };
-    const newError = this.buildError(error, callerContext, handlerOptions.defaultMessage, handlerOptions.genericMessage);
+    const defaultMessage = handlerOptions.defaultMessage ?? ErrorHandler.DEFAULT_MESSAGE;
+    const newError = this.buildError(error, callerContext, defaultMessage, handlerOptions.genericMessage);
     const effectiveContext = newError.context ?? 'Application';
-    const defaultMessage = handlerOptions.defaultMessage ?? ErrorHandler.DEFAULT_ERROR_CONFIG.defaultMessage!;
 
     if (handlerOptions.shouldLog) {
       logger.error(`Context: ${effectiveContext} | ${newError.name}: ${newError.message}`, {
@@ -78,16 +77,16 @@ export class ErrorHandler {
     }
 
     if (handlerOptions.shouldNotify) {
-      this.notify(newError.userMessage ?? defaultMessage, ErrorHandler.NOTIFICATION_TITLE, defaultMessage, newError.message);
+      this.notify(newError.userMessage ?? defaultMessage, defaultMessage, newError.message);
     }
 
     return newError;
   }
 
-  private notify(displayMessage: string, title: string, defaultMessage: string, originalMessage: string): void {
+  private notify(displayMessage: string, defaultMessage: string, originalMessage: string): void {
     const messageToShow = displayMessage.trim() || defaultMessage;
     try {
-      useNotificationStore.getState().show(messageToShow, 'error', title, 7000);
+      useNotificationStore.getState().show(messageToShow, 'error', ErrorHandler.NOTIFICATION_TITLE, ERROR_NOTIFICATION_SHOW_MS);
     } catch (notificationError) {
       logger.error('ErrorHandler: Failed to show a notification due to an internal notification system error.', {
         notificationSystemError: notificationError,
@@ -100,10 +99,12 @@ export class ErrorHandler {
     const userMsg = genericMessage ?? defaultMessage;
 
     if (error instanceof AppError) {
-      const techMessage = error.message;
       const context = callerContext ?? error.context;
       const displayMessage = error.userMessage ?? userMsg;
-      return new AppError(techMessage, context, displayMessage, error);
+      if (context === error.context && displayMessage === error.userMessage) {
+        return error;
+      }
+      return new AppError(error.message, context, displayMessage, error);
     }
 
     if (error instanceof Error) {
@@ -113,7 +114,7 @@ export class ErrorHandler {
     let errorMessage: string;
     try {
       errorMessage = `Unknown error: ${objectStringify(error)}`;
-    } catch (e: unknown) {
+    } catch {
       errorMessage = `Unknown error: ${String(error)}`;
     }
 

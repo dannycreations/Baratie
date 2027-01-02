@@ -2,6 +2,8 @@ import { cn } from 'cn';
 import { ChevronDown } from 'lucide-react';
 import { memo, useCallback } from 'react';
 
+import { ICON_SIZES } from '../../../app/constants';
+
 import type { ChangeEventHandler, JSX } from 'react';
 import type { SpiceValue } from '../../../core/IngredientRegistry';
 
@@ -31,11 +33,16 @@ export const SelectInput = memo(
     );
 
     const finalWrapperClass = cn('relative', className);
-    const selectInputStyle = cn('input-base input-base-padding appearance-none pr-8 cursor-pointer');
 
     return (
       <div className={finalWrapperClass}>
-        <select id={id} value={String(value)} className={selectInputStyle} disabled={disabled} onChange={handleChange}>
+        <select
+          id={id}
+          value={String(value)}
+          className="input-base input-base-padding appearance-none pr-8 cursor-pointer"
+          disabled={disabled}
+          onChange={handleChange}
+        >
           {options.map((option) => (
             <option key={String(option.value)} value={String(option.value)} className="input-select-option">
               {option.label}
@@ -43,7 +50,7 @@ export const SelectInput = memo(
           ))}
         </select>
         <div className="flex-y-center pointer-events-none absolute inset-y-0 right-0 px-2 text-content-tertiary">
-          <ChevronDown size={18} />
+          <ChevronDown size={ICON_SIZES.SM} />
         </div>
       </div>
     );

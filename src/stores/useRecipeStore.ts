@@ -4,7 +4,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 import { STORAGE_RECIPE } from '../app/constants';
 import { errorHandler, ingredientRegistry, logger, storage } from '../app/container';
 import { updateAndValidate, validateSpices } from '../helpers/spiceHelper';
-import { isArrayEqual } from '../utilities/objectUtil';
+import { isArrayEqual, isString } from '../utilities/objectUtil';
 import { createListHandlers, createSetHandlers, persistStore } from '../utilities/storeUtil';
 import { useIngredientStore } from './useIngredientStore';
 import { useNotificationStore } from './useNotificationStore';
@@ -58,7 +58,7 @@ export const useRecipeStore = create<RecipeState>()(
           spices: validSpices,
         };
 
-        ingredientHandlers.upsert(newIngredient);
+        set((state) => ({ ingredients: [...state.ingredients, newIngredient] }));
       },
 
       clearEditingIds: editingHandlers.clear,
@@ -79,34 +79,43 @@ export const useRecipeStore = create<RecipeState>()(
 
         const stored = storage.get<{
           ingredients: ReadonlyArray<IngredientItem>;
-          activeRecipeId: string | null;
+          activeRecipeId: unknown;
         }>(STORAGE_RECIPE, 'Current Recipe');
 
-        if (!stored) {
+        if (!stored || !Array.isArray(stored.ingredients)) {
           return;
         }
 
-        if (!Array.isArray(stored.ingredients)) {
-          return;
-        }
-
-        get().setRecipe(stored.ingredients, stored.activeRecipeId);
+        get().setRecipe(stored.ingredients, isString(stored.activeRecipeId) ? stored.activeRecipeId : null);
       },
 
       removeIngredient: (id) => {
-        const { activeRecipeId, ingredients } = get();
-        if (!ingredients.some((ingredient) => ingredient.id === id)) {
-          logger.warn(`Attempted to remove non-existent ingredient with id: ${id}`);
-          return;
-        }
+        set((state) => {
+          const nextIngredients = state.ingredients.filter((ingredient) => ingredient.id !== id);
+          if (nextIngredients.length === state.ingredients.length) {
+            logger.warn(`Attempted to remove non-existent ingredient with id: ${id}`);
+            return state;
+          }
 
-        ingredientHandlers.remove(id);
-        editingHandlers.remove(id);
-        pausedHandlers.remove(id);
+          let nextEditingIds = state.editingIds;
+          if (state.editingIds.has(id)) {
+            nextEditingIds = new Set(state.editingIds);
+            nextEditingIds.delete(id);
+          }
 
-        if (get().ingredients.length === 0 && activeRecipeId) {
-          set({ activeRecipeId: null });
-        }
+          let nextPausedIds = state.pausedIngredientIds;
+          if (state.pausedIngredientIds.has(id)) {
+            nextPausedIds = new Set(state.pausedIngredientIds);
+            nextPausedIds.delete(id);
+          }
+
+          return {
+            ingredients: nextIngredients,
+            editingIds: nextEditingIds,
+            pausedIngredientIds: nextPausedIds,
+            ...(nextIngredients.length === 0 && state.activeRecipeId ? { activeRecipeId: null } : {}),
+          };
+        });
       },
 
       reorderIngredients: ingredientHandlers.reorder,
@@ -151,7 +160,9 @@ export const useRecipeStore = create<RecipeState>()(
       toggleIngredientPause: pausedHandlers.toggle,
 
       updateSpice: (id, spiceId, rawValue) => {
-        const ingredientToUpdate = get().ingredients.find((ingredient) => ingredient.id === id);
+        const { ingredients } = get();
+        const index = ingredients.findIndex((ingredient) => ingredient.id === id);
+        const ingredientToUpdate = index !== -1 ? ingredients[index] : undefined;
         errorHandler.assert(ingredientToUpdate, `Ingredient with ID "${id}" not found for spice change.`, 'Recipe Change Spice');
 
         const ingredientDefinition = ingredientRegistry.get(ingredientToUpdate.ingredientId);
@@ -161,18 +172,14 @@ export const useRecipeStore = create<RecipeState>()(
           'Recipe Change Spice',
         );
 
-        const isSpiceInDefinition = ingredientDefinition.spices?.some((s) => s.id === spiceId);
-        errorHandler.assert(
-          isSpiceInDefinition,
-          `Spice with ID "${spiceId}" is not a valid spice for ingredient "${ingredientDefinition.name}".`,
-          'Recipe Change Spice',
-          {
-            genericMessage: `An internal error occurred while updating options for "${ingredientDefinition.name}".`,
-          },
-        );
-
         const newValidSpices = updateAndValidate(ingredientDefinition, ingredientToUpdate.spices, spiceId, rawValue);
-        ingredientHandlers.upsert({ ...ingredientToUpdate, spices: newValidSpices });
+        if (newValidSpices === ingredientToUpdate.spices) {
+          return;
+        }
+
+        const nextIngredients = [...ingredients];
+        nextIngredients[index] = { ...ingredientToUpdate, spices: newValidSpices };
+        set({ ingredients: nextIngredients });
       },
     };
   }),
@@ -181,15 +188,15 @@ export const useRecipeStore = create<RecipeState>()(
 useIngredientStore.subscribe(
   (state) => state.registryVersion,
   () => {
-    if (!useIngredientStore.getState().isHydrated) {
-      return;
-    }
-
-    if (!useTaskStore.getState().isInitialized) {
+    if (!useIngredientStore.getState().isHydrated || !useTaskStore.getState().isInitialized) {
       return;
     }
 
     const { ingredients, setRecipe, activeRecipeId } = useRecipeStore.getState();
+    if (ingredients.length === 0) {
+      return;
+    }
+
     const updatedIngredients = ingredients.filter((ing) => !!ingredientRegistry.get(ing.ingredientId));
 
     if (updatedIngredients.length >= ingredients.length) {

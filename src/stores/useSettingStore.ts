@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 
 import { STORAGE_SETTINGS } from '../app/constants';
+import { isObjectLike } from '../utilities/objectUtil';
 import { persistStore } from '../utilities/storeUtil';
 
 interface SettingProps {
@@ -37,4 +38,13 @@ persistStore(useSettingStore, {
     multipleOpen: state.multipleOpen,
     persistRecipe: state.persistRecipe,
   }),
+  deserialize: (stored) => {
+    if (!isObjectLike(stored)) {
+      return null;
+    }
+    return {
+      ...(typeof stored.multipleOpen === 'boolean' && { multipleOpen: stored.multipleOpen }),
+      ...(typeof stored.persistRecipe === 'boolean' && { persistRecipe: stored.persistRecipe }),
+    };
+  },
 });

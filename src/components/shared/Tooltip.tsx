@@ -72,17 +72,12 @@ export const Tooltip = memo(
     const handleMouseLeave = () => {
       clearTimer();
       setIsVisible(false);
+      setStyle(INITIAL_TOOLTIP_STYLE);
     };
 
     useEffect(() => {
       return clearTimer;
     }, []);
-
-    useEffect(() => {
-      if (!isVisible) {
-        setStyle(INITIAL_TOOLTIP_STYLE);
-      }
-    }, [isVisible]);
 
     useLayoutEffect(() => {
       const calculatePosition = (): void => {
@@ -134,18 +129,29 @@ export const Tooltip = memo(
         // The arrow tracks the trigger centre, re-clamped now that the tooltip
         // itself may have been pushed back inside the viewport.
         if (newArrowLeft !== undefined) {
-          newArrowLeft = Math.max(ARROW_SIZE_PX, Math.min(newArrowLeft - finalLeft, tooltipRect.width - ARROW_SIZE_PX * 3));
+          newArrowLeft = Math.round(Math.max(ARROW_SIZE_PX, Math.min(newArrowLeft - finalLeft, tooltipRect.width - ARROW_SIZE_PX * 3)));
         }
         if (newArrowTop !== undefined) {
-          newArrowTop = Math.max(ARROW_SIZE_PX, Math.min(newArrowTop - finalTop, tooltipRect.height - ARROW_SIZE_PX * 3));
+          newArrowTop = Math.round(Math.max(ARROW_SIZE_PX, Math.min(newArrowTop - finalTop, tooltipRect.height - ARROW_SIZE_PX * 3)));
         }
 
-        setStyle({
-          top: finalTop,
-          left: finalLeft,
-          arrowLeft: newArrowLeft !== undefined ? Math.round(newArrowLeft) : undefined,
-          arrowTop: newArrowTop !== undefined ? Math.round(newArrowTop) : undefined,
-          isPositioned: true,
+        setStyle((prev) => {
+          if (
+            prev.isPositioned &&
+            prev.top === finalTop &&
+            prev.left === finalLeft &&
+            prev.arrowLeft === newArrowLeft &&
+            prev.arrowTop === newArrowTop
+          ) {
+            return prev;
+          }
+          return {
+            top: finalTop,
+            left: finalLeft,
+            arrowLeft: newArrowLeft,
+            arrowTop: newArrowTop,
+            isPositioned: true,
+          };
         });
       };
 
@@ -174,24 +180,34 @@ export const Tooltip = memo(
       }
     }, [isVisible, position, content]);
 
-    const arrowClass = TOOLTIP_ARROW_STYLES[position];
-    const visibilityClass = isVisible && style.isPositioned ? 'opacity-100' : 'pointer-events-none opacity-0';
-    const tooltipClass = cn('tooltip-base', visibilityClass, tooltipClasses);
-    const triggerClass = cn('relative inline-flex', className);
-
     const triggerElement = (
-      <div ref={triggerRef} className={triggerClass} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} onDragStart={handleMouseLeave}>
+      <div
+        ref={triggerRef}
+        className={cn('relative inline-flex', className)}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        onDragStart={handleMouseLeave}
+      >
         {children}
       </div>
     );
 
-    if (disabled || !content) {
+    if (disabled || !content || !isVisible) {
       return triggerElement;
     }
 
-    const tooltipElement = isVisible
-      ? createPortal(
-          <div ref={tooltipRef} className={tooltipClass} style={{ position: 'fixed', top: `${style.top}px`, left: `${style.left}px` }}>
+    const arrowClass = TOOLTIP_ARROW_STYLES[position];
+    const visibilityClass = style.isPositioned ? 'opacity-100' : 'pointer-events-none opacity-0';
+
+    return (
+      <>
+        {triggerElement}
+        {createPortal(
+          <div
+            ref={tooltipRef}
+            className={cn('tooltip-base', visibilityClass, tooltipClasses)}
+            style={{ position: 'fixed', top: `${style.top}px`, left: `${style.left}px` }}
+          >
             {content}
             <div
               className={arrowClass}
@@ -203,13 +219,7 @@ export const Tooltip = memo(
             />
           </div>,
           document.body,
-        )
-      : null;
-
-    return (
-      <>
-        {triggerElement}
-        {tooltipElement}
+        )}
       </>
     );
   },

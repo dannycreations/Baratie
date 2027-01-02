@@ -6,30 +6,34 @@ const canonicalStringifyFn = (obj: unknown, seen: Set<unknown>): string => {
   if (seen.has(obj)) return '[Circular]';
   seen.add(obj);
 
-  if (Array.isArray(obj)) {
-    const len = obj.length;
-    if (len === 0) return '[]';
-    let res = '[' + canonicalStringifyFn(obj[0], seen);
-    for (let i = 1; i < len; i++) {
-      res += ',' + canonicalStringifyFn(obj[i], seen);
+  try {
+    if (Array.isArray(obj)) {
+      const len = obj.length;
+      if (len === 0) return '[]';
+      let res = '[' + canonicalStringifyFn(obj[0], seen);
+      for (let i = 1; i < len; i++) {
+        res += ',' + canonicalStringifyFn(obj[i], seen);
+      }
+      return res + ']';
     }
-    return res + ']';
-  }
 
-  const keys = Object.keys(obj).sort();
-  const len = keys.length;
-  let res = '{';
-  let first = true;
-  for (let i = 0; i < len; i++) {
-    const key = keys[i];
-    const value = (obj as Record<string, unknown>)[key];
-    if (typeof value === 'function' || value === undefined) continue;
+    const keys = Object.keys(obj).sort();
+    const len = keys.length;
+    let res = '{';
+    let first = true;
+    for (let i = 0; i < len; i++) {
+      const key = keys[i];
+      const value = (obj as Record<string, unknown>)[key];
+      if (typeof value === 'function' || value === undefined) continue;
 
-    if (!first) res += ',';
-    res += JSON.stringify(key) + ':' + canonicalStringifyFn(value, seen);
-    first = false;
+      if (!first) res += ',';
+      res += JSON.stringify(key) + ':' + canonicalStringifyFn(value, seen);
+      first = false;
+    }
+    return res + '}';
+  } finally {
+    seen.delete(obj);
   }
-  return res + '}';
 };
 
 export const getObjectHash = (obj: object, namespace?: string): string => {
@@ -48,7 +52,7 @@ export const isObjectLike = (value?: unknown): value is Record<string, unknown> 
   return typeof value === 'object' && value !== null;
 };
 
-export const isNumber = (value: unknown): value is number => typeof value === 'number' && isFinite(value);
+export const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 export const isString = (value: unknown): value is string => typeof value === 'string';
 
@@ -84,7 +88,12 @@ export const isArrayEqual = <T>(
 ): boolean => {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
-  return a.every((item, index) => itemEqual(item, b[index]));
+  for (let i = 0; i < a.length; i++) {
+    if (!itemEqual(a[i], b[i])) {
+      return false;
+    }
+  }
+  return true;
 };
 
 export const toggleSetItem = <T>(set: ReadonlySet<T>, item: T): Set<T> => {
@@ -95,12 +104,4 @@ export const toggleSetItem = <T>(set: ReadonlySet<T>, item: T): Set<T> => {
     nextSet.add(item);
   }
   return nextSet;
-};
-
-export const pick = <T extends object, K extends keyof T>(obj: T, keys: ReadonlyArray<K>): Pick<T, K> => {
-  const result = {} as Partial<T>;
-  for (const key of keys) {
-    if (key in obj) result[key] = obj[key];
-  }
-  return result as Pick<T, K>;
 };

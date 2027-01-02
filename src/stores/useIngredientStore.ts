@@ -3,7 +3,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 
 import { STORAGE_FILTERS } from '../app/constants';
 import { ingredientRegistry } from '../app/container';
-import { isArrayEqual } from '../utilities/objectUtil';
+import { isArrayEqual, isObjectLike, isString } from '../utilities/objectUtil';
 import { createSetHandlers, persistStore } from '../utilities/storeUtil';
 
 interface IngredientState {
@@ -30,15 +30,21 @@ export const useIngredientStore = create<IngredientState>()(
 
       init: () => {
         const { disabledCategories, disabledIngredients } = get();
+        if (disabledCategories.size === 0 && disabledIngredients.size === 0) {
+          return;
+        }
+
         const allCategories = ingredientRegistry.getAllCategories();
 
         const validCategories = [...disabledCategories].filter((c) => allCategories.has(c));
         const validIngredients = ingredientRegistry.filterExisting([...disabledIngredients]);
 
-        set({
-          disabledCategories: new Set(validCategories),
-          disabledIngredients: new Set(validIngredients),
-        });
+        if (validCategories.length !== disabledCategories.size || validIngredients.length !== disabledIngredients.size) {
+          set({
+            disabledCategories: new Set(validCategories),
+            disabledIngredients: new Set(validIngredients),
+          });
+        }
       },
 
       refreshRegistry: () => {
@@ -59,12 +65,22 @@ persistStore(useIngredientStore, {
     disabledCategories: [...state.disabledCategories],
     disabledIngredients: [...state.disabledIngredients],
   }),
-  onHydrate: (state) => {
-    useIngredientStore.setState({
-      disabledCategories: new Set(state.disabledCategories),
-      disabledIngredients: new Set(state.disabledIngredients),
+  deserialize: (stored) => {
+    if (!isObjectLike(stored)) {
+      return null;
+    }
+    const categories = Array.isArray(stored.disabledCategories) ? stored.disabledCategories.filter(isString) : [];
+    const ingredients = Array.isArray(stored.disabledIngredients) ? stored.disabledIngredients.filter(isString) : [];
+    return {
+      disabledCategories: new Set(categories),
+      disabledIngredients: new Set(ingredients),
       isHydrated: true,
-    });
+    };
+  },
+  onHydrate: (state) => {
+    if (!state.isHydrated) {
+      useIngredientStore.setState({ isHydrated: true });
+    }
   },
   equalityFn: (a, b) => isArrayEqual(a.disabledCategories, b.disabledCategories) && isArrayEqual(a.disabledIngredients, b.disabledIngredients),
 });

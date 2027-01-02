@@ -2,6 +2,8 @@ const HEX_TABLE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(
 
 const textEncoder = new TextEncoder();
 
+const hexNibble = (code: number): number => (code <= 57 ? code - 48 : (code | 32) - 87);
+
 const base64ToUint8Array = (base64: string): Uint8Array => {
   const binaryString = atob(base64);
   const len = binaryString.length;
@@ -17,7 +19,7 @@ const hexToUint8Array = (hex: string): Uint8Array => {
   const bytes = new Uint8Array(cleanHex.length >>> 1);
 
   for (let i = 0; i < cleanHex.length; i += 2) {
-    bytes[i >>> 1] = (parseInt(cleanHex[i], 16) << 4) | parseInt(cleanHex[i + 1], 16);
+    bytes[i >>> 1] = (hexNibble(cleanHex.charCodeAt(i)) << 4) | hexNibble(cleanHex.charCodeAt(i + 1));
   }
   return bytes;
 };
@@ -59,9 +61,6 @@ export const uint8ArrayToHex = (bytes: Uint8Array): string => {
 export const uint8ArrayToBase64 = (bytes: Uint8Array): string => {
   const CHUNK_SIZE = 8192;
   const len = bytes.length;
-  if (len <= CHUNK_SIZE) {
-    return btoa(String.fromCharCode(...bytes));
-  }
   let binary = '';
   for (let i = 0; i < len; i += CHUNK_SIZE) {
     binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE));
