@@ -4,9 +4,11 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ICON_SIZES } from '../../../app/constants';
 import { useLongPress } from '../../../hooks/useLongPress';
-import { clamp, isNumber } from '../../../utilities/objectUtil';
+import { clamp } from '../../../utilities/objectUtil';
 
 import type { ChangeEvent, JSX, KeyboardEvent, WheelEvent } from 'react';
+
+const DECIMAL_INPUT_REGEX = /^-?\d*\.?\d*$/;
 
 interface NumberInputProps {
   readonly id: string;
@@ -37,7 +39,7 @@ export const NumberInput = memo<NumberInputProps>(
     const handleInputChange = useCallback(
       (event: ChangeEvent<HTMLInputElement>): void => {
         const val = event.target.value;
-        if (val !== '' && val !== '-' && !/^-?\d*\.?\d*$/.test(val)) {
+        if (val !== '' && val !== '-' && !DECIMAL_INPUT_REGEX.test(val)) {
           return;
         }
 
@@ -45,7 +47,7 @@ export const NumberInput = memo<NumberInputProps>(
 
         const numericValue = parseFloat(val);
 
-        if (!isNumber(numericValue)) {
+        if (!Number.isFinite(numericValue)) {
           return;
         }
 
@@ -71,7 +73,7 @@ export const NumberInput = memo<NumberInputProps>(
 
     const handleBlur = useCallback((): void => {
       const numericValue = parseFloat(internalValue);
-      if (!isNumber(numericValue)) {
+      if (!Number.isFinite(numericValue)) {
         setInternalValue(String(value));
         return;
       }
@@ -84,7 +86,7 @@ export const NumberInput = memo<NumberInputProps>(
         if (disabled) return;
 
         const currentValue = parseFloat(internalValue);
-        const numericValue = isNumber(currentValue) ? currentValue : value;
+        const numericValue = Number.isFinite(currentValue) ? currentValue : value;
 
         if (direction === 'up') {
           if (max !== undefined && numericValue >= max) {

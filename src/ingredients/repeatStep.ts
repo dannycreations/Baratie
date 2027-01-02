@@ -1,5 +1,6 @@
 import { CATEGORY_EFFECT, KEY_REPEAT_STEP } from '../app/constants';
 import { errorHandler, kitchen, logger } from '../app/container';
+import { AppError } from '../core/ErrorHandler';
 import { useNotificationStore } from '../stores/useNotificationStore';
 
 import type { IngredientDefinition, SpiceDefinition } from '../core/IngredientRegistry';
@@ -97,20 +98,16 @@ export const REPEAT_STEP_DEF: IngredientDefinition<RepeatStepSpices> = {
         const collectedOutputs: Array<string> = [];
 
         for (let repetitionIndex = 0; repetitionIndex < repeatCount; repetitionIndex++) {
-          const { result: output, error } = await errorHandler.attemptAsync(
-            () => kitchen.executeSubRecipe(ingredientsToRepeat, initialInput),
-            `Ingredient: ${ingredientDisplayName} > Repetition ${repetitionIndex + 1} (Attempt ${attempt + 1})`,
-            {
-              genericMessage: `An error occurred during repetition ${repetitionIndex + 1} for '${ingredientDisplayName}'.`,
-              shouldNotify: false,
-            },
-          );
-
-          if (error) {
-            throw error;
+          try {
+            collectedOutputs.push(await kitchen.executeSubRecipe(ingredientsToRepeat, initialInput));
+          } catch (error) {
+            throw new AppError(
+              error instanceof Error ? error.message : String(error),
+              `Ingredient: ${ingredientDisplayName} > Repetition ${repetitionIndex + 1} (Attempt ${attempt + 1})`,
+              `An error occurred during repetition ${repetitionIndex + 1} for '${ingredientDisplayName}'.`,
+              error,
+            );
           }
-
-          collectedOutputs.push(output);
         }
 
         return input.update(collectedOutputs.join(processedDelimiter));

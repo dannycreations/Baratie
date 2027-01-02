@@ -23,7 +23,7 @@ interface ButtonProps {
 }
 
 interface TooltipButtonProps extends ButtonProps {
-  readonly tooltipContent: ReactNode;
+  readonly tooltipContent: TooltipProps['content'];
   readonly tooltipClasses?: string;
   readonly tooltipDisabled?: boolean;
   readonly tooltipPosition?: TooltipProps['position'];
@@ -37,7 +37,7 @@ interface CopyButtonProps {
 interface ConfirmButtonProps {
   readonly actionName?: string;
   readonly className?: string;
-  readonly confirmTooltip?: ReactNode;
+  readonly confirmTooltip?: TooltipProps['content'];
   readonly disabled?: boolean;
   readonly itemType: string;
   readonly onConfirm: () => void;
@@ -73,8 +73,8 @@ export const Button = memo<ButtonProps>(
 export const CopyButton = memo<CopyButtonProps>(({ textToCopy, tooltipPosition = 'top' }): JSX.Element => {
   const { isCopied, copy } = useCopyAction();
 
-  const handleCopy = useCallback(async (): Promise<void> => {
-    await copy(textToCopy);
+  const handleCopy = useCallback((): void => {
+    void copy(textToCopy);
   }, [copy, textToCopy]);
 
   return (

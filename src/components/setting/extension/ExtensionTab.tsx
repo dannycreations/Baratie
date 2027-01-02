@@ -1,10 +1,9 @@
 import { GitMerge } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 
 import { ICON_SIZES } from '../../../app/constants';
 import { parseGitHubUrl } from '../../../helpers/extensionHelper';
 import { useExtensionStore } from '../../../stores/useExtensionStore';
-import { useModalStore } from '../../../stores/useModalStore';
 import { Button } from '../../shared/Button';
 import { StringInput } from '../../shared/input/StringInput';
 import { ScrollArea } from '../../shared/ScrollArea';
@@ -18,24 +17,9 @@ export const ExtensionTab = memo((): JSX.Element => {
   const addExtension = useExtensionStore((state) => state.add);
   const removeExtension = useExtensionStore((state) => state.remove);
   const refreshExtension = useExtensionStore((state) => state.refresh);
-  const openModal = useModalStore((state) => state.openModal);
 
   const [url, setUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-
-  useEffect(() => {
-    const pendingInstall = extensions.find((ext) => ext.status === 'awaiting' && ext.manifest);
-    const manifest = pendingInstall?.manifest;
-    if (pendingInstall && manifest && useModalStore.getState().currentModal?.type !== 'extension') {
-      openModal({
-        type: 'extension',
-        props: {
-          id: pendingInstall.id,
-          manifest,
-        },
-      });
-    }
-  }, [extensions, openModal]);
 
   const isValidUrl = useMemo(() => !!parseGitHubUrl(url), [url]);
 

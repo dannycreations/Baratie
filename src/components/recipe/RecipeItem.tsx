@@ -7,6 +7,7 @@ import { ingredientRegistry } from '../../app/container';
 import { useDragMoveStore } from '../../stores/useDragMoveStore';
 import { useKitchenStore } from '../../stores/useKitchenStore';
 import { useRecipeStore } from '../../stores/useRecipeStore';
+import { Accordion } from '../shared/Accordion';
 import { TooltipButton } from '../shared/Button';
 import { SpiceLayout } from '../shared/layout/SpiceLayout';
 import { Tooltip } from '../shared/Tooltip';
@@ -174,45 +175,39 @@ export const RecipeItem = memo<RecipeItemProps>(({ ingredientItem, handlers }): 
     statusBorderClass,
   );
 
-  const leftColumn = (
-    <>
-      <Tooltip content="Drag to reorder" position="top">
-        <span className="recipe-item-grab-handle" draggable onDragStart={handleDragStart} onDragEnd={onDragEnd}>
-          <GripVertical size={ICON_SIZES.MD} />
-        </span>
-      </Tooltip>
-      <div className="flex-1-min-0">
-        <Tooltip content={definition.description} position="top">
-          <h3 className="list-item-title font-medium text-content-primary">{definition.name}</h3>
-        </Tooltip>
-      </div>
-    </>
-  );
-
-  const rightColumn = (
-    <RecipeItemActions
-      isPaused={isPaused}
-      hasSpices={hasSpices}
-      isEditorVisible={isEditorVisible}
-      settingsTooltip={settingsTooltip}
-      onTogglePause={handleTogglePauseCallback}
-      onEditToggle={handleEditToggleCallback}
-      onRemove={handleRemove}
-    />
-  );
-
   return (
     <li className={itemClass} onDragOver={handleDragOver}>
       <div className="recipe-item-header">
-        <div className="flex grow items-center min-w-0">{leftColumn}</div>
-        <div className="list-item-actions">{rightColumn}</div>
+        <div className="flex grow items-center min-w-0">
+          <Tooltip content="Drag to reorder" position="top">
+            <span className="recipe-item-grab-handle" draggable onDragStart={handleDragStart} onDragEnd={onDragEnd}>
+              <GripVertical size={ICON_SIZES.MD} />
+            </span>
+          </Tooltip>
+          <div className="flex-1-min-0">
+            <Tooltip content={definition.description} position="top">
+              <h3 className="list-item-title font-medium text-content-primary">{definition.name}</h3>
+            </Tooltip>
+          </div>
+        </div>
+        <div className="list-item-actions">
+          <RecipeItemActions
+            isPaused={isPaused}
+            hasSpices={hasSpices}
+            isEditorVisible={isEditorVisible}
+            settingsTooltip={settingsTooltip}
+            onTogglePause={handleTogglePauseCallback}
+            onEditToggle={handleEditToggleCallback}
+            onRemove={handleRemove}
+          />
+        </div>
       </div>
 
       {infoContent && <div className="recipe-item-info">{infoContent}</div>}
 
       {hasSpices && (
-        <div className={cn('accordion-grid', isEditorVisible && 'expanded')}>
-          <div className="accordion-content">
+        <Accordion isExpanded={isEditorVisible}>
+          {() => (
             <div className="recipe-spice-editor-container">
               <div className="recipe-spice-editor-wrapper">
                 <SpiceLayout
@@ -224,8 +219,8 @@ export const RecipeItem = memo<RecipeItemProps>(({ ingredientItem, handlers }): 
                 />
               </div>
             </div>
-          </div>
-        </div>
+          )}
+        </Accordion>
       )}
     </li>
   );

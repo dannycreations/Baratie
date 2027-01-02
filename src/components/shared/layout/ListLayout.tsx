@@ -4,6 +4,7 @@ import { memo, useCallback, useState } from 'react';
 
 import { ICON_SIZES } from '../../../app/constants';
 import { useSettingStore } from '../../../stores/useSettingStore';
+import { Accordion } from '../Accordion';
 import { HighlightText } from '../HighlightText';
 import { Tooltip } from '../Tooltip';
 import { EmptyView } from '../View';
@@ -60,9 +61,10 @@ const GroupItemLayout = memo<GroupItemProps>(({ item, isItemDisabled, renderItem
     [isDraggable, onItemDragStart, item],
   );
 
-  const rightColumn = renderItemActions?.(item);
-  const tooltipContent = query ? <HighlightText highlight={query} text={item.description} /> : item.description;
+  const lazyTooltip = useCallback((): ReactNode => <HighlightText highlight={query} text={item.description} />, [query, item.description]);
+  const tooltipContent = query ? lazyTooltip : item.description;
   const titleContent = query ? <HighlightText highlight={query} text={item.name} /> : item.name;
+  const rightColumn = renderItemActions?.(item);
 
   return (
     <li data-item-id={item.id} draggable={isDraggable} onDragStart={handleDragStart}>
@@ -136,6 +138,7 @@ const CategorySection = memo<CategorySectionProps>((props) => {
   ) : (
     <button
       type="button"
+      aria-expanded={isExpanded}
       className="list-item-container outline-none hover:bg-surface-hover text-content-secondary cursor-pointer"
       onClick={handleToggle}
       disabled={disabled}
@@ -148,8 +151,8 @@ const CategorySection = memo<CategorySectionProps>((props) => {
   return (
     <section className="overflow-hidden rounded-md">
       {header}
-      <div className={cn('accordion-grid', isExpanded && 'expanded')}>
-        <div className="accordion-content">
+      <Accordion isExpanded={isExpanded}>
+        {() => (
           <div className="bg-surface-muted p-2">
             <ul className="list-container">
               {items.map((item) => (
@@ -165,8 +168,8 @@ const CategorySection = memo<CategorySectionProps>((props) => {
               ))}
             </ul>
           </div>
-        </div>
-      </div>
+        )}
+      </Accordion>
     </section>
   );
 });
@@ -175,8 +178,8 @@ export const GroupListLayout = memo<GroupListProps>(
   ({ itemsByCategory, query, renderHeader, renderItemActions, renderItemPrefix, onItemDragStart, isItemDisabled, disabled }): JSX.Element => {
     const multipleOpen = useSettingStore((state) => state.multipleOpen);
     const [expandedCategories, setExpandedCategories] = useState<ReadonlySet<string>>(() => new Set());
-    const hasQuery = !!query.trim();
-    const effectiveQuery = hasQuery ? query : '';
+    const trimmedQuery = query.trim();
+    const hasQuery = trimmedQuery.length > 0;
 
     const handleCategoryToggle = useCallback(
       (category: string): void => {
@@ -211,7 +214,7 @@ export const GroupListLayout = memo<GroupListProps>(
             items={items}
             isExpanded={hasQuery || expandedCategories.has(category)}
             onToggle={handleCategoryToggle}
-            query={effectiveQuery}
+            query={trimmedQuery}
             renderHeader={renderHeader}
             isItemDisabled={isItemDisabled}
             onItemDragStart={onItemDragStart}

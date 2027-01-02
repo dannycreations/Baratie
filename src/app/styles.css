@@ -266,6 +266,8 @@
     height: 100%;
     margin: 0;
     padding: 0;
+    background-color: var(--surface-primary);
+    color: var(--content-primary);
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) transparent;
   }
@@ -280,9 +282,6 @@
     overflow: hidden;
     background-color: var(--surface-primary);
     color: var(--content-primary);
-    transition:
-      background-color 0.3s ease,
-      color 0.3s ease;
   }
 
   #root {
@@ -335,7 +334,7 @@
   }
 
   .main-content-wrapper {
-    @apply h-full w-full overflow-hidden transition-opacity duration-300;
+    @apply h-full w-full overflow-hidden bg-surface-primary text-content-primary transition-[opacity,background-color,color] duration-300;
   }
 
   .section-column {
@@ -645,10 +644,6 @@
 
   .tab-panel {
     @apply flex h-full flex-col gap-3;
-  }
-
-  .tab-panel-hidden {
-    @apply hidden;
   }
 
   .loading-screen-container {

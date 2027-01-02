@@ -1,11 +1,10 @@
 import { array, intersect, nonEmpty, number, object, optional, pipe, record, safeParse, string, union } from 'valibot';
 
 import { ingredientRegistry, logger } from '../app/container';
-import { isArrayEqual, isObjectLike, shallowEqual } from '../utilities/objectUtil';
+import { hasOwnKeys, isArrayEqual, isObjectLike, shallowEqual } from '../utilities/objectUtil';
 
 import type { InferInput } from 'valibot';
-import type { IngredientDefinition, IngredientRegistry } from '../core/IngredientRegistry';
-import type { ExtensionState } from '../stores/useExtensionStore';
+import type { IngredientDefinition } from '../core/IngredientRegistry';
 
 export interface GitHubRepoInfo {
   readonly owner: string;
@@ -44,8 +43,8 @@ export const ExtensionManifestSchema = object({
 export type ExtensionManifest = InferInput<typeof ExtensionManifestSchema>;
 
 const BaseExtensionSchema = object({
-  id: pipe(string(), nonEmpty()),
-  name: pipe(string(), nonEmpty()),
+  id: NonEmptyString,
+  name: NonEmptyString,
   entry: optional(EntrySchema),
 });
 
@@ -55,7 +54,7 @@ export const StorableExtensionSchema = intersect([
   BaseExtensionSchema,
   object({
     fetchedAt: number(),
-    scripts: record(string(), pipe(string(), nonEmpty())),
+    scripts: record(string(), NonEmptyString),
   }),
 ]);
 
@@ -70,6 +69,8 @@ export type Extension = BaseExtension &
     readonly ingredients?: ReadonlyArray<string>;
     readonly manifest?: ExtensionManifest;
   };
+
+export type ExtensionLoadResult = Pick<Extension, 'status' | 'errors' | 'ingredients' | 'scripts' | 'fetchedAt'>;
 
 export const isModuleEntry = (entry: Extension['entry']): entry is Array<ManifestModule> =>
   Array.isArray(entry) && entry.length > 0 && isObjectLike(entry[0]);
@@ -146,9 +147,9 @@ export const fetchAndValidateManifest = async (repoInfo: GitHubRepoInfo): Promis
 
 export const loadAndExecuteExtension = async (
   extension: Readonly<Extension>,
-  getStore: () => ExtensionState,
+  isStillInstalled: () => boolean,
   options: LoadExtensionOptions = {},
-): Promise<void> => {
+): Promise<ExtensionLoadResult | null> => {
   const { id, name, entry, scripts: cachedScripts } = extension;
   const { previousIngredients, onProgress } = options;
 
@@ -172,15 +173,13 @@ export const loadAndExecuteExtension = async (
   }
 
   if (entryPoints.length === 0) {
-    getStore().upsert({ id, status: 'error', errors: ['Extension is missing entry point(s) in its manifest or cache.'] });
-    return;
+    return { status: 'error', errors: ['Extension is missing entry point(s) in its manifest or cache.'] };
   }
 
   const scriptsToFetch = entryPoints.filter((ep) => !cachedScripts?.[ep]);
   const repoInfo = options.repoInfo ?? parseGitHubUrl(id);
   if (scriptsToFetch.length > 0 && !repoInfo) {
-    getStore().upsert({ id, status: 'error', errors: ['Invalid GitHub URL format.'] });
-    return;
+    return { status: 'error', errors: ['Invalid GitHub URL format.'] };
   }
 
   const newlyRegisteredKeys: Array<string> = [];
@@ -190,14 +189,19 @@ export const loadAndExecuteExtension = async (
 
   const customBaratieApi = {
     ...window.Baratie,
-    ingredient: {
-      ...window.Baratie.ingredient,
-      register: <T>(definition: IngredientDefinition<T>, _namespace?: string): string => {
-        const registeredId = ingredientRegistry.register(definition, id);
-        newlyRegisteredKeys.push(registeredId);
-        return registeredId;
+    ingredient: new Proxy(window.Baratie.ingredient, {
+      get(target, prop) {
+        if (prop === 'register') {
+          return <T>(definition: IngredientDefinition<T>, _namespace?: string): string => {
+            const registeredId = ingredientRegistry.register(definition, id);
+            newlyRegisteredKeys.push(registeredId);
+            return registeredId;
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
-    } as IngredientRegistry,
+    }),
   };
 
   let completedSteps = 0;
@@ -227,9 +231,9 @@ export const loadAndExecuteExtension = async (
       }),
     );
 
-    if (!getStore().extensions.some((ext) => ext.id === id)) {
+    if (!isStillInstalled()) {
       logger.info(`Extension '${name || id}' was removed during load. Aborting update.`);
-      return;
+      return null;
     }
   }
 
@@ -263,35 +267,30 @@ export const loadAndExecuteExtension = async (
     ingredientRegistry.endBatch();
   }
 
-  const hasFetchedScripts = Object.keys(fetchedScripts).length > 0;
+  const hasFetchedScripts = hasOwnKeys(fetchedScripts);
   const shouldStampFetchedAt = hasFetchedScripts || extension.fetchedAt === undefined;
   let finalStatus: Extension['status'] = 'error';
   if (successCount > 0) {
     finalStatus = errorLogs.length > 0 ? 'partial' : 'loaded';
   }
 
-  getStore().upsert({
-    id,
+  const nameForLog = name || id;
+
+  if (finalStatus === 'loaded') {
+    logger.info(`Extension '${nameForLog}' loaded successfully with ${newlyRegisteredKeys.length} ingredient(s).`);
+  } else if (finalStatus === 'partial') {
+    logger.warn(`Extension '${nameForLog}' partially loaded with ${errorLogs.length} error(s).`, errorLogs);
+  } else {
+    logger.error(`Extension '${nameForLog}' failed to load with ${errorLogs.length} error(s).`, errorLogs);
+  }
+
+  return {
     status: finalStatus,
     errors: errorLogs,
     ingredients: newlyRegisteredKeys,
     ...(hasFetchedScripts && { scripts: { ...cachedScripts, ...fetchedScripts } }),
     ...((finalStatus === 'loaded' || finalStatus === 'partial') && shouldStampFetchedAt && { fetchedAt: Date.now() }),
-  });
-
-  const nameForLog = name || id;
-
-  if (finalStatus === 'loaded') {
-    logger.info(`Extension '${nameForLog}' loaded successfully with ${newlyRegisteredKeys.length} ingredient(s).`);
-    return;
-  }
-
-  if (finalStatus === 'partial') {
-    logger.warn(`Extension '${nameForLog}' partially loaded with ${errorLogs.length} error(s).`, errorLogs);
-    return;
-  }
-
-  logger.error(`Extension '${nameForLog}' failed to load with ${errorLogs.length} error(s).`, errorLogs);
+  };
 };
 
 const areEntriesEqual = (a: Extension['entry'], b: Extension['entry']): boolean => {

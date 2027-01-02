@@ -52,9 +52,16 @@ export const isObjectLike = (value?: unknown): value is Record<string, unknown> 
   return typeof value === 'object' && value !== null;
 };
 
-export const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-
 export const isString = (value: unknown): value is string => typeof value === 'string';
+
+export const hasOwnKeys = (value: object): boolean => {
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export const clamp = (value: number, min?: number, max?: number): number => {
   let result = value;
@@ -90,6 +97,17 @@ export const isArrayEqual = <T>(
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (!itemEqual(a[i], b[i])) {
+      return false;
+    }
+  }
+  return true;
+};
+
+export const areSetsEqual = <T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean => {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) {
       return false;
     }
   }

@@ -11,13 +11,9 @@ export const useSearch = (): UseSearchReturn => {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
 
-  const onQueryChange = useCallback((value: string) => {
-    setQuery(value);
-  }, []);
-
   const onClear = useCallback(() => {
     setQuery('');
   }, []);
 
-  return { query, deferredQuery, onQueryChange, onClear };
+  return { query, deferredQuery, onQueryChange: setQuery, onClear };
 };

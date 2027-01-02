@@ -14,8 +14,9 @@ import {
   shallowExtensionStorable,
   StorableExtensionSchema,
 } from '../helpers/extensionHelper';
-import { isObjectLike, isString } from '../utilities/objectUtil';
+import { hasOwnKeys, isObjectLike, isString } from '../utilities/objectUtil';
 import { createListHandlers, persistStore } from '../utilities/storeUtil';
+import { useModalStore } from './useModalStore';
 import { useNotificationStore } from './useNotificationStore';
 
 import type { Extension, GitHubRepoInfo, ManifestModule, StorableExtension } from '../helpers/extensionHelper';
@@ -68,8 +69,7 @@ export const useExtensionStore = create<ExtensionState>()(
       },
 
       cancelPendingInstall: () => {
-        const { extensions } = get();
-        const pendingExtension = extensions.find((e) => e.status === 'awaiting');
+        const pendingExtension = get().extensions.find((e) => e.status === 'awaiting');
 
         if (!pendingExtension) {
           logger.warn('Attempted to cancel non-existent pending extension.');
@@ -82,7 +82,7 @@ export const useExtensionStore = create<ExtensionState>()(
 
         const displayName = pendingExtension.name || pendingExtension.id;
         logger.info(`Installation cancelled for extension '${displayName}'. Removing from store.`);
-        set({ extensions: extensions.filter((ext) => ext.id !== pendingExtension.id) });
+        handlers.remove(pendingExtension.id);
       },
 
       init: async () => {
@@ -120,24 +120,32 @@ export const useExtensionStore = create<ExtensionState>()(
 
         handlers.setAll(extensions);
 
-        await Promise.all(
-          extensions.map((ext) => {
-            if (ext.status === 'error') {
-              return undefined;
-            }
+        const loadTasks: Array<Promise<void>> = [];
+        for (const ext of extensions) {
+          if (ext.status === 'error') {
+            continue;
+          }
 
-            const loading = isCacheValid(ext.fetchedAt) ? loadAndExecuteExtension(ext, get) : get().refresh(ext.id, { force: true });
+          const loading = isCacheValid(ext.fetchedAt)
+            ? loadAndExecuteExtension(ext, () => get().extensions.some((item) => item.id === ext.id)).then((result) => {
+                if (result) {
+                  handlers.upsert({ id: ext.id, ...result });
+                }
+              })
+            : get().refresh(ext.id, { force: true });
 
-            return loading.catch((err) => {
+          loadTasks.push(
+            loading.catch((err) => {
               logger.error('Error during extension init:', err);
-            });
-          }),
-        );
+            }),
+          );
+        }
+
+        await Promise.all(loadTasks);
       },
 
       installSelectedModules: async (id, selectedModules) => {
-        const { extensions, upsert } = get();
-        const extension = extensions.find((ext) => ext.id === id);
+        const extension = get().extensions.find((ext) => ext.id === id);
 
         if (!extension) {
           logger.error(`Attempted to install modules for a non-existent extension: ${id}`);
@@ -145,77 +153,86 @@ export const useExtensionStore = create<ExtensionState>()(
         }
 
         const updatedExtension: Extension = { ...extension, status: 'loading', entry: [...selectedModules] };
-        upsert(updatedExtension);
+        handlers.upsert(updatedExtension);
 
-        await loadAndExecuteExtension(updatedExtension, get, { previousIngredients: extension.ingredients });
+        const result = await loadAndExecuteExtension(updatedExtension, () => get().extensions.some((ext) => ext.id === id), {
+          previousIngredients: extension.ingredients,
+        });
+        if (result) {
+          handlers.upsert({ id, ...result });
+        }
       },
 
       refresh: async (id, options) => {
-        const { upsert, extensions } = get();
-        const storeExtension = extensions.find((ext) => ext.id === id);
+        const storeExtension = get().extensions.find((ext) => ext.id === id);
         const isNew = !storeExtension;
         const isRefreshing = options?.context === 'refresh' || (options?.context === 'add' && !isNew);
+        const isStillInstalled = (): boolean => get().extensions.some((ext) => ext.id === id);
 
         logger.info(`${isRefreshing ? 'Refreshing' : 'Fetching'} extension: ${storeExtension?.name || id}`);
 
-        upsert({ id, status: 'loading', name: isNew ? 'Fetching...' : storeExtension.name, fetchedAt: undefined });
+        handlers.upsert({ id, status: 'loading', name: isNew ? 'Fetching...' : storeExtension.name, fetchedAt: undefined });
 
         const repoInfo = options?.repoInfo ?? parseGitHubUrl(id);
         if (!repoInfo) {
-          upsert({ id, status: 'error', errors: ['Invalid GitHub URL format.'], name: storeExtension?.name || 'Error' });
+          handlers.upsert({ id, status: 'error', errors: ['Invalid GitHub URL format.'], name: storeExtension?.name || 'Error' });
           return;
         }
 
         try {
           const manifest = await fetchAndValidateManifest(repoInfo);
 
-          if (!get().extensions.some((ext) => ext.id === id)) {
+          if (!isStillInstalled()) {
             return;
           }
 
           const isModuleBased = isModuleEntry(manifest.entry);
 
           if (isModuleBased && !options?.force) {
-            upsert({ id, name: manifest.name, status: 'awaiting', manifest, scripts: {} });
+            handlers.upsert({ id, name: manifest.name, status: 'awaiting', manifest, scripts: {} });
+            if (useModalStore.getState().currentModal?.type !== 'extension') {
+              useModalStore.getState().openModal({
+                type: 'extension',
+                props: { id, manifest },
+              });
+            }
             return;
           }
 
           const entryToUse = isModuleBased && storeExtension?.entry ? storeExtension.entry : manifest.entry;
-          upsert({ id, manifest, entry: entryToUse, scripts: {} });
+          const extToLoad: Extension = {
+            id,
+            name: isNew ? 'Fetching...' : storeExtension.name,
+            status: 'loading',
+            manifest,
+            entry: entryToUse,
+            scripts: {},
+            ...(storeExtension?.ingredients !== undefined && { ingredients: storeExtension.ingredients }),
+          };
 
-          const currentExtState = get().extensions.find((ext) => ext.id === id);
-          if (!currentExtState) {
-            return;
-          }
-
-          await loadAndExecuteExtension(currentExtState, get, {
+          const result = await loadAndExecuteExtension(extToLoad, isStillInstalled, {
             repoInfo,
             previousIngredients: storeExtension?.ingredients,
             onProgress: options?.onProgress,
           });
 
-          const finalState = get().extensions.find((ext) => ext.id === id);
-          if (!finalState) {
+          if (!result) {
             return;
           }
 
-          if (finalState.status === 'loaded' || finalState.status === 'partial') {
-            if (finalState.name !== manifest.name) {
-              upsert({ id, name: manifest.name });
-            }
-            return;
-          }
-
-          if (finalState.status === 'error') {
-            const errorDisplayName = storeExtension?.name || 'Error';
-            if (finalState.name !== errorDisplayName) {
-              upsert({ id, name: errorDisplayName });
-            }
-          }
+          const displayName = result.status === 'error' ? storeExtension?.name || 'Error' : manifest.name;
+          handlers.upsert({
+            id,
+            ...result,
+            manifest,
+            entry: entryToUse,
+            scripts: result.scripts ?? {},
+            name: displayName,
+          });
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : String(error);
-          if (get().extensions.some((ext) => ext.id === id)) {
-            upsert({ id, status: 'error', errors: [errorMessage], name: storeExtension?.name || 'Error' });
+          if (isStillInstalled()) {
+            handlers.upsert({ id, status: 'error', errors: [errorMessage], name: storeExtension?.name || 'Error' });
           }
           logger.error(`Error refreshing extension ${id}:`, error);
         }
@@ -257,7 +274,7 @@ persistStore(useExtensionStore, {
         ext.name &&
         typeof ext.fetchedAt === 'number' &&
         ext.scripts &&
-        Object.keys(ext.scripts).length > 0
+        hasOwnKeys(ext.scripts)
       ) {
         result.push({
           id: ext.id,

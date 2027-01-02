@@ -22,9 +22,14 @@ const getInitialThemeId = (): ThemeId => {
   return themeConfig ? themeConfig.id : DEFAULT_THEME_ID;
 };
 
-const applyThemeColorMeta = (id: ThemeId): void => {
+const applyTheme = (id: ThemeId): void => {
   if (typeof document === 'undefined') {
     return;
+  }
+  const root = document.documentElement;
+  if (!root.classList.contains(id)) {
+    root.classList.remove('light', 'dark');
+    root.classList.add(id);
   }
   const themeConfig = THEME_VARIANT.find((t) => t.id === id);
   const themeColorMeta = themeConfig ? document.getElementById('theme-color-meta') : null;
@@ -41,7 +46,7 @@ export const useThemeStore = create<ThemeState>()(
       id,
 
       setTheme: (newId) => {
-        applyThemeColorMeta(newId);
+        applyTheme(newId);
         set({ id: newId });
       },
     };
@@ -51,8 +56,10 @@ export const useThemeStore = create<ThemeState>()(
 persistStore(useThemeStore, {
   key: STORAGE_THEME,
   context: 'Theme Preference',
-  pick: (state) => ({ id: state.id }),
+  pick: (state) => state.id,
+  equalityFn: Object.is,
+  serialize: (id) => ({ id }),
   onHydrate: (state) => {
-    applyThemeColorMeta(state.id);
+    applyTheme(state.id);
   },
 });

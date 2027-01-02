@@ -5,6 +5,8 @@ import { getObjectHash } from '../utilities/objectUtil';
 import type { ReactNode } from 'react';
 import type { InputType } from './InputType';
 
+const nameCollator = new Intl.Collator();
+
 export type SpiceValue = string | number | boolean;
 
 export interface IngredientItem {
@@ -148,7 +150,7 @@ export class IngredientRegistry {
       return this.sortedArray;
     }
 
-    this.sortedArray = Array.from(this.ingredients.values()).sort((a, b) => a.name.localeCompare(b.name));
+    this.sortedArray = Array.from(this.ingredients.values()).sort((a, b) => nameCollator.compare(a.name, b.name));
 
     return this.sortedArray;
   }

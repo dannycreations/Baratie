@@ -2,7 +2,7 @@ import { KEY_REPEAT_STEP } from '../app/constants';
 import { errorHandler, ingredientRegistry, logger } from '../app/container';
 import { useKitchenStore } from '../stores/useKitchenStore';
 import { useRecipeStore } from '../stores/useRecipeStore';
-import { isObjectLike } from '../utilities/objectUtil';
+import { hasOwnKeys, isObjectLike } from '../utilities/objectUtil';
 import { AppError } from './ErrorHandler';
 import { InputType } from './InputType';
 
@@ -107,8 +107,8 @@ export class Kitchen {
         kitchenState.inputPanelConfig !== null ||
         kitchenState.inputPanelId !== null ||
         kitchenState.outputPanelConfig !== null ||
-        Object.keys(kitchenState.ingredientStatuses).length > 0 ||
-        Object.keys(kitchenState.ingredientWarnings).length > 0;
+        hasOwnKeys(kitchenState.ingredientStatuses) ||
+        hasOwnKeys(kitchenState.ingredientWarnings);
 
       if (hasStaleState) {
         useKitchenStore.setState({
@@ -196,13 +196,8 @@ export class Kitchen {
       const definition = ingredientRegistry.get(ingredient.ingredientId);
       errorHandler.assert(definition, `Definition for '${ingredient.name}' not found during sub-recipe execution.`);
 
-      const rawRes = this.runIngredient(ingredient, definition, cookedData, recipe, index, initialInput, {
-        ...context,
-        currentIndex: index,
-        ingredient,
-        initialInput,
-        recipe,
-      });
+      const providedCtx = context ? { ...context, currentIndex: index, ingredient, initialInput, recipe } : undefined;
+      const rawRes = this.runIngredient(ingredient, definition, cookedData, recipe, index, initialInput, providedCtx);
       const res = rawRes instanceof Promise ? await rawRes : rawRes;
 
       if (res.status === 'error') {

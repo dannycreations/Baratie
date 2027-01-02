@@ -34,7 +34,9 @@ persistStore(useSettingStore, {
   key: STORAGE_SETTINGS,
   context: 'App Settings',
   autoHydrate: true,
-  pick: (state) => ({
+  pick: (state) => state,
+  equalityFn: (a, b) => a.multipleOpen === b.multipleOpen && a.persistRecipe === b.persistRecipe,
+  serialize: (state) => ({
     multipleOpen: state.multipleOpen,
     persistRecipe: state.persistRecipe,
   }),

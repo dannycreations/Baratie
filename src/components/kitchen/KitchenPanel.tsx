@@ -34,49 +34,52 @@ const OutputDataContent = memo((): ReactNode => {
   return <TextareaInput value={data} readOnly placeholder={placeholder} showLineNumbers wrapperClasses="flex-1-min-0" />;
 });
 
-interface InputDataContentProps {
+interface InputTextareaProps {
+  readonly disabled: boolean;
+  readonly placeholder: string;
   readonly onFileRead: (file: File) => Promise<void>;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
 }
 
-const InputDataContent = memo<InputDataContentProps>(({ onFileRead, textareaRef }): ReactNode => {
-  const config = useKitchenStore((state) => state.inputPanelConfig);
+const InputTextarea = memo<InputTextareaProps>(({ disabled, placeholder, onFileRead, textareaRef }): JSX.Element => {
   const data = useKitchenStore((state) => state.inputData);
   const setInputData = useKitchenStore((state) => state.setInputData);
+
+  return (
+    <TextareaInput
+      value={data}
+      disabled={disabled}
+      placeholder={placeholder}
+      showLineNumbers
+      wrapperClasses="flex-1-min-0"
+      onChange={setInputData}
+      onFileDrop={onFileRead}
+      textareaRef={textareaRef}
+    />
+  );
+});
+
+interface InputSpiceEditorProps {
+  readonly targetIngredientId: string;
+  readonly onFileRead: (file: File) => Promise<void>;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+}
+
+const InputSpiceEditor = memo<InputSpiceEditorProps>(({ targetIngredientId, onFileRead, textareaRef }): JSX.Element => {
   const startUpdateBatch = useKitchenStore((state) => state.startUpdateBatch);
   const endUpdateBatch = useKitchenStore((state) => state.endUpdateBatch);
   const updateSpice = useRecipeStore((state) => state.updateSpice);
-
-  const targetIngredient = useRecipeStore((state) =>
-    config?.mode === 'spiceEditor' ? state.ingredients.find((ingredient) => ingredient.id === config.targetIngredientId) : undefined,
-  );
+  const targetIngredient = useRecipeStore((state) => state.ingredients.find((ingredient) => ingredient.id === targetIngredientId));
 
   const handleSpiceChange = useCallback(
     (spiceId: string, rawValue: SpiceValue): void => {
-      if (!targetIngredient) {
-        return;
-      }
-      updateSpice(targetIngredient.id, spiceId, rawValue);
+      updateSpice(targetIngredientId, spiceId, rawValue);
     },
-    [targetIngredient, updateSpice],
+    [targetIngredientId, updateSpice],
   );
 
-  if (!(config?.mode === 'spiceEditor' && targetIngredient)) {
-    const isTextareaDisabled = config?.mode === 'textarea' && (config.disabled ?? false);
-    const placeholder = (config?.mode === 'textarea' && config.placeholder) || 'Place Raw Ingredients Here.';
-
-    return (
-      <TextareaInput
-        value={data}
-        disabled={isTextareaDisabled}
-        placeholder={placeholder}
-        showLineNumbers
-        wrapperClasses="flex-1-min-0"
-        onChange={setInputData}
-        onFileDrop={onFileRead}
-        textareaRef={textareaRef}
-      />
-    );
+  if (!targetIngredient) {
+    return <InputTextarea disabled={false} placeholder="Place Raw Ingredients Here." onFileRead={onFileRead} textareaRef={textareaRef} />;
   }
 
   const definition = ingredientRegistry.get(targetIngredient.ingredientId);
@@ -91,6 +94,24 @@ const InputDataContent = memo<InputDataContentProps>(({ onFileRead, textareaRef 
       onLongPressEnd={endUpdateBatch}
     />
   );
+});
+
+interface InputDataContentProps {
+  readonly onFileRead: (file: File) => Promise<void>;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+}
+
+const InputDataContent = memo<InputDataContentProps>(({ onFileRead, textareaRef }): ReactNode => {
+  const config = useKitchenStore((state) => state.inputPanelConfig);
+
+  if (config?.mode === 'spiceEditor') {
+    return <InputSpiceEditor targetIngredientId={config.targetIngredientId} onFileRead={onFileRead} textareaRef={textareaRef} />;
+  }
+
+  const isTextareaDisabled = config?.mode === 'textarea' && (config.disabled ?? false);
+  const placeholder = (config?.mode === 'textarea' && config.placeholder) || 'Place Raw Ingredients Here.';
+
+  return <InputTextarea disabled={isTextareaDisabled} placeholder={placeholder} onFileRead={onFileRead} textareaRef={textareaRef} />;
 });
 
 export const KitchenPanel = memo<KitchenPanelProps>(({ type }): JSX.Element => {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { errorHandler } from '../app/container';
 import { useDragMoveStore } from '../stores/useDragMoveStore';
@@ -17,12 +17,10 @@ interface DragMoveHookReturn {
 }
 
 export const useDragMove = <T extends { id: string }>({ items, onDragMove }: DragMoveHookProps<T>): DragMoveHookReturn => {
-  const itemIndexMap = useMemo(() => {
-    const indexMap = new Map<string, number>();
-    items.forEach((item, index) => {
-      indexMap.set(item.id, index);
-    });
-    return indexMap;
+  const itemsRef = useRef(items);
+
+  useLayoutEffect(() => {
+    itemsRef.current = items;
   }, [items]);
 
   const handleDragStart = useCallback((event: DragEvent<HTMLElement>, itemId: string): void => {
@@ -52,10 +50,22 @@ export const useDragMove = <T extends { id: string }>({ items, onDragMove }: Dra
 
       event.dataTransfer.dropEffect = 'move';
 
-      const draggedIndex = itemIndexMap.get(draggedId);
-      const targetIndex = itemIndexMap.get(targetItemId);
+      const list = itemsRef.current;
+      let draggedIndex = -1;
+      let targetIndex = -1;
+      for (let i = 0; i < list.length; i++) {
+        const id = list[i].id;
+        if (id === draggedId) {
+          draggedIndex = i;
+        } else if (id === targetItemId) {
+          targetIndex = i;
+        }
+        if (draggedIndex !== -1 && targetIndex !== -1) {
+          break;
+        }
+      }
 
-      if (draggedIndex === undefined || targetIndex === undefined) {
+      if (draggedIndex === -1 || targetIndex === -1) {
         return;
       }
 
@@ -72,7 +82,7 @@ export const useDragMove = <T extends { id: string }>({ items, onDragMove }: Dra
 
       onDragMove(draggedId, targetItemId);
     },
-    [itemIndexMap, onDragMove],
+    [onDragMove],
   );
 
   const handleDragEnd = useCallback((): void => {

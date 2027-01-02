@@ -4,7 +4,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 import { STORAGE_FAVORITES } from '../app/constants';
 import { errorHandler, ingredientRegistry, storage } from '../app/container';
 import { AppError } from '../core/ErrorHandler';
-import { isArrayEqual, isString } from '../utilities/objectUtil';
+import { areSetsEqual, isString } from '../utilities/objectUtil';
 import { createSetHandlers, persistStore } from '../utilities/storeUtil';
 import { useIngredientStore } from './useIngredientStore';
 
@@ -65,6 +65,7 @@ useIngredientStore.subscribe(
 persistStore(useFavoriteStore, {
   key: STORAGE_FAVORITES,
   context: 'Favorite Ingredients',
-  pick: (state) => ({ favorites: [...state.favorites] }),
-  equalityFn: (a, b) => isArrayEqual(a.favorites, b.favorites),
+  pick: (state) => state.favorites,
+  equalityFn: areSetsEqual,
+  serialize: (favorites) => ({ favorites: [...favorites] }),
 });

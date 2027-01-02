@@ -3,7 +3,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 
 import { STORAGE_FILTERS } from '../app/constants';
 import { ingredientRegistry } from '../app/container';
-import { isArrayEqual, isObjectLike, isString } from '../utilities/objectUtil';
+import { areSetsEqual, isObjectLike, isString } from '../utilities/objectUtil';
 import { createSetHandlers, persistStore } from '../utilities/storeUtil';
 
 interface IngredientState {
@@ -61,7 +61,9 @@ persistStore(useIngredientStore, {
   key: STORAGE_FILTERS,
   context: 'Ingredient Filters',
   autoHydrate: true,
-  pick: (state) => ({
+  pick: (state) => state,
+  equalityFn: (a, b) => areSetsEqual(a.disabledCategories, b.disabledCategories) && areSetsEqual(a.disabledIngredients, b.disabledIngredients),
+  serialize: (state) => ({
     disabledCategories: [...state.disabledCategories],
     disabledIngredients: [...state.disabledIngredients],
   }),
@@ -82,5 +84,4 @@ persistStore(useIngredientStore, {
       useIngredientStore.setState({ isHydrated: true });
     }
   },
-  equalityFn: (a, b) => isArrayEqual(a.disabledCategories, b.disabledCategories) && isArrayEqual(a.disabledIngredients, b.disabledIngredients),
 });

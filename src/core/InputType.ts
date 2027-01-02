@@ -130,7 +130,7 @@ export class InputType<T = unknown> {
 
   private castToArray(options?: Readonly<{ value?: unknown }>): InputType<ReadonlyArray<unknown>> {
     const val = this.value;
-    if (Array.isArray(val)) return this.cloneValue(val);
+    if (Array.isArray(val)) return this as unknown as InputType<ReadonlyArray<unknown>>;
     const parsed = this.tryParseJson();
     if (Array.isArray(parsed)) return this.cloneValue(parsed);
     return this.cloneValue(castFail<ReadonlyArray<unknown>>(val, 'array', options));
@@ -138,7 +138,7 @@ export class InputType<T = unknown> {
 
   private castToArrayBuffer(options?: Readonly<{ value?: unknown }>): InputType<ArrayBuffer> {
     if (this.value instanceof ArrayBuffer) {
-      return this.cloneValue(this.value);
+      return this as unknown as InputType<ArrayBuffer>;
     }
     try {
       const bytes = this.asUint8Array();
@@ -161,7 +161,7 @@ export class InputType<T = unknown> {
 
   private castToBoolean(options?: Readonly<{ value?: unknown }>): InputType<boolean> {
     const val = this.value;
-    if (typeof val === 'boolean') return this.cloneValue(val);
+    if (typeof val === 'boolean') return this as unknown as InputType<boolean>;
     if (!val) return this.cloneValue(false);
 
     const str = String(val).trim().toLowerCase();
@@ -172,6 +172,9 @@ export class InputType<T = unknown> {
   }
 
   private castToByteArray(options?: Readonly<{ value?: unknown }>): InputType<Uint8Array> {
+    if (this.value instanceof Uint8Array) {
+      return this as unknown as InputType<Uint8Array>;
+    }
     try {
       return this.cloneValue(this.asUint8Array());
     } catch {
@@ -197,9 +200,13 @@ export class InputType<T = unknown> {
     }>,
   ): InputType<number> {
     const val = this.value;
+    const { min, max } = options || {};
     let num: number;
 
     if (typeof val === 'number') {
+      if (Number.isFinite(val) && min === undefined && max === undefined) {
+        return this as unknown as InputType<number>;
+      }
       num = val;
     } else if (typeof val === 'boolean') {
       num = val ? 1 : 0;
@@ -211,13 +218,12 @@ export class InputType<T = unknown> {
       return this.cloneValue(castFail<number>(val, 'number', options));
     }
 
-    const { min, max } = options || {};
     return this.cloneValue(clamp(num, min, max));
   }
 
   private castToObject(options?: Readonly<{ value?: unknown }>): InputType<object> {
     if (isObjectLike(this.value) && !Array.isArray(this.value)) {
-      return this.cloneValue<object>(this.value);
+      return this as unknown as InputType<object>;
     }
     const parsed = this.tryParseJson();
     if (isObjectLike(parsed) && !Array.isArray(parsed)) {

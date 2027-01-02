@@ -1,27 +1,39 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useRef } from 'react';
 
+import { useAutoFocus } from '../../hooks/useAutoFocus';
+import { useCookbookStore } from '../../stores/useCookbookStore';
+import { useRecipeStore } from '../../stores/useRecipeStore';
 import { StringInput } from '../shared/input/StringInput';
 import { FormLayout } from '../shared/layout/FormLayout';
 
-import type { JSX, KeyboardEvent, RefObject } from 'react';
+import type { JSX, KeyboardEvent } from 'react';
 
 interface CookbookSaveProps {
-  readonly isRecipeEmpty: boolean;
-  readonly nameRef: RefObject<HTMLInputElement | null>;
-  readonly nameInput: string;
-  readonly onNameChange: (value: string) => void;
-  readonly onClear: () => void;
-  readonly onSave: () => void;
+  readonly isModalOpen: boolean;
+  readonly onClose: () => void;
 }
 
-export const CookbookSave = memo<CookbookSaveProps>(({ nameInput, onNameChange, onClear, onSave, isRecipeEmpty, nameRef }): JSX.Element => {
+export const CookbookSave = memo<CookbookSaveProps>(({ isModalOpen, onClose }): JSX.Element => {
+  const nameInput = useCookbookStore((state) => state.nameInput);
+  const setName = useCookbookStore((state) => state.setName);
+  const upsert = useCookbookStore((state) => state.upsert);
+  const isRecipeEmpty = useRecipeStore((state) => state.ingredients.length === 0);
+
+  const nameRef = useRef<HTMLInputElement>(null);
+  useAutoFocus(nameRef, isModalOpen);
+
+  const handleClear = useCallback((): void => {
+    setName('');
+  }, [setName]);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>): void => {
       if (event.key === 'Enter' && nameInput.trim() && !isRecipeEmpty) {
-        onSave();
+        upsert();
+        onClose();
       }
     },
-    [nameInput, isRecipeEmpty, onSave],
+    [nameInput, isRecipeEmpty, upsert, onClose],
   );
 
   return (
@@ -35,9 +47,9 @@ export const CookbookSave = memo<CookbookSaveProps>(({ nameInput, onNameChange, 
             value={nameInput}
             placeholder="Enter Recipe Name..."
             showClearButton
-            onChange={onNameChange}
+            onChange={setName}
             onKeyDown={handleKeyDown}
-            onClear={onClear}
+            onClear={handleClear}
           />
         )}
       </FormLayout>

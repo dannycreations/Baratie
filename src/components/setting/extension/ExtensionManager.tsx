@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { isModuleEntry } from '../../../helpers/extensionHelper';
 import { groupAndFilterList, slugifyId } from '../../../helpers/listHelper';
@@ -15,8 +15,13 @@ import { Modal } from '../../shared/Modal';
 import { ScrollArea } from '../../shared/ScrollArea';
 
 import type { JSX, MouseEvent } from 'react';
-import type { ManifestModule } from '../../../helpers/extensionHelper';
+import type { ExtensionManifest, ManifestModule } from '../../../helpers/extensionHelper';
 import type { GroupListItem } from '../../shared/layout/ListLayout';
+
+interface PendingExtension {
+  readonly id: string;
+  readonly manifest: ExtensionManifest;
+}
 
 type ModuleIngredient = ManifestModule & { readonly id: string };
 
@@ -24,38 +29,33 @@ const stopPropagation = (event: MouseEvent<HTMLElement>): void => {
   event.stopPropagation();
 };
 
-export const ExtensionManager = memo((): JSX.Element | null => {
-  const currentModal = useModalStore((state) => state.currentModal);
-  const closeModal = useModalStore((state) => state.closeModal);
+interface ExtensionManagerModalProps {
+  readonly isOpen: boolean;
+  readonly pendingSelection: PendingExtension;
+  readonly onClose: () => void;
+  readonly onExited: () => void;
+}
+
+const ExtensionManagerModal = memo<ExtensionManagerModalProps>(({ isOpen, pendingSelection, onClose, onExited }): JSX.Element => {
   const installSelectedModules = useExtensionStore((state) => state.installSelectedModules);
   const cancelPendingInstall = useExtensionStore((state) => state.cancelPendingInstall);
 
-  const [selectedEntries, setSelectedEntries] = useState(new Set<string>());
-  const [isLoading, setIsLoading] = useState(false);
-
-  const { query, deferredQuery, onQueryChange, onClear } = useSearch();
-
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  const isModalOpen = currentModal?.type === 'extension';
-  const pendingSelection = isModalOpen ? currentModal.props : null;
-
-  useAutoFocus(searchRef, isModalOpen);
-
   const manifestModules = useMemo((): ReadonlyArray<ManifestModule> => {
-    const entry = pendingSelection?.manifest.entry;
+    const entry = pendingSelection.manifest.entry;
     return isModuleEntry(entry) ? entry : [];
-  }, [pendingSelection]);
+  }, [pendingSelection.manifest.entry]);
 
   const modulesWithIds = useMemo((): ReadonlyArray<ModuleIngredient> => {
     return manifestModules.map((module) => ({ ...module, id: module.entry }));
   }, [manifestModules]);
 
-  useEffect(() => {
-    if (pendingSelection) {
-      setSelectedEntries(new Set(manifestModules.map((m) => m.entry)));
-    }
-  }, [pendingSelection, manifestModules]);
+  const [selectedEntries, setSelectedEntries] = useState<ReadonlySet<string>>(() => new Set(manifestModules.map((m) => m.entry)));
+  const [isLoading, setIsLoading] = useState(false);
+
+  const { query, deferredQuery, onQueryChange, onClear } = useSearch();
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  useAutoFocus(searchRef, isOpen);
 
   const filteredGroupedModules = useMemo(() => {
     return groupAndFilterList(modulesWithIds, (module) => module.category, deferredQuery);
@@ -84,26 +84,20 @@ export const ExtensionManager = memo((): JSX.Element | null => {
   }, []);
 
   const handleInstall = useCallback(async (): Promise<void> => {
-    if (!pendingSelection) {
-      return;
-    }
     setIsLoading(true);
-    const modulesToInstall = manifestModules.filter((m) => selectedEntries.has(m.entry));
-    await installSelectedModules(pendingSelection.id, modulesToInstall);
-    setIsLoading(false);
-    closeModal();
-  }, [closeModal, installSelectedModules, manifestModules, pendingSelection, selectedEntries]);
+    try {
+      const modulesToInstall = manifestModules.filter((m) => selectedEntries.has(m.entry));
+      await installSelectedModules(pendingSelection.id, modulesToInstall);
+      onClose();
+    } finally {
+      setIsLoading(false);
+    }
+  }, [installSelectedModules, manifestModules, onClose, pendingSelection.id, selectedEntries]);
 
   const handleClose = useCallback((): void => {
     cancelPendingInstall();
-    closeModal();
-  }, [cancelPendingInstall, closeModal]);
-
-  const resetState = useCallback((): void => {
-    onClear();
-    setIsLoading(false);
-    setSelectedEntries(new Set());
-  }, [onClear]);
+    onClose();
+  }, [cancelPendingInstall, onClose]);
 
   const renderItemPrefix = useCallback(
     (item: GroupListItem): JSX.Element => (
@@ -142,24 +136,14 @@ export const ExtensionManager = memo((): JSX.Element | null => {
     </Button>
   );
 
-  const content = (
-    <GroupListLayout
-      itemsByCategory={filteredGroupedModules}
-      query={deferredQuery}
-      renderHeader={renderHeader}
-      renderItemPrefix={renderItemPrefix}
-      disabled={isLoading}
-    />
-  );
-
   return (
     <Modal
-      isOpen={isModalOpen}
+      isOpen={isOpen}
       size="xl"
-      title={pendingSelection?.manifest.name || 'Install Extension'}
+      title={pendingSelection.manifest.name || 'Install Extension'}
       headerActions={headerActions}
       onClose={handleClose}
-      onExited={resetState}
+      onExited={onExited}
     >
       <div className="flex-col-gap-2 h-full">
         <StringInput
@@ -173,8 +157,46 @@ export const ExtensionManager = memo((): JSX.Element | null => {
           onChange={onQueryChange}
           onClear={onClear}
         />
-        <ScrollArea className="flex-1-overflow-auto">{content}</ScrollArea>
+        <ScrollArea className="flex-1-overflow-auto">
+          <GroupListLayout
+            itemsByCategory={filteredGroupedModules}
+            query={deferredQuery}
+            renderHeader={renderHeader}
+            renderItemPrefix={renderItemPrefix}
+            disabled={isLoading}
+          />
+        </ScrollArea>
       </div>
     </Modal>
+  );
+});
+
+export const ExtensionManager = memo((): JSX.Element | null => {
+  const nextSelection = useModalStore((state) => (state.currentModal?.type === 'extension' ? state.currentModal.props : null));
+  const closeModal = useModalStore((state) => state.closeModal);
+
+  const [activeSelection, setActiveSelection] = useState<PendingExtension | null>(null);
+
+  if (nextSelection && nextSelection !== activeSelection) {
+    setActiveSelection(nextSelection);
+  }
+
+  const handleExited = useCallback((): void => {
+    setActiveSelection(null);
+  }, []);
+
+  const pendingSelection = nextSelection ?? activeSelection;
+  if (!pendingSelection) {
+    return null;
+  }
+
+  return (
+    <ExtensionManagerModal
+      key={pendingSelection.id}
+      isOpen={nextSelection !== null}
+      pendingSelection={pendingSelection}
+      onClose={closeModal}
+      onExited={handleExited}
+    />
   );
 });

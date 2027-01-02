@@ -4,7 +4,7 @@ import { memo, useCallback, useMemo } from 'react';
 
 import { CATEGORY_FAVORITES, DATA_TYPE_INGREDIENT, DATA_TYPE_RECIPE_ITEM, ICON_SIZES } from '../../app/constants';
 import { errorHandler, ingredientRegistry } from '../../app/container';
-import { createSearchPredicate, groupAndFilterList } from '../../helpers/listHelper';
+import { compareCategoryNames } from '../../helpers/listHelper';
 import { useDropZone } from '../../hooks/useDropZone';
 import { useSearch } from '../../hooks/useSearch';
 import { useDragMoveStore } from '../../stores/useDragMoveStore';
@@ -24,14 +24,72 @@ import type { DragEvent, JSX } from 'react';
 import type { IngredientProps } from '../../core/IngredientRegistry';
 import type { GroupListItem } from '../shared/layout/ListLayout';
 
+interface IndexedIngredient {
+  readonly item: IngredientProps;
+  readonly lowerName: string;
+  readonly lowerDescription: string;
+  readonly lowerCategory: string;
+}
+
+interface IngredientItemActionsProps {
+  readonly itemId: string;
+  readonly itemName: string;
+}
+
 const canAcceptRecipeItem = (dt: DataTransfer): boolean => dt.types.includes(DATA_TYPE_RECIPE_ITEM);
 const extractRecipeItemId = (dt: DataTransfer): string | undefined =>
   dt.types.includes(DATA_TYPE_RECIPE_ITEM) ? dt.getData(DATA_TYPE_RECIPE_ITEM) : undefined;
 
-export const IngredientPanel = memo((): JSX.Element => {
-  const favorites = useFavoriteStore((state) => state.favorites);
+const handleItemDragStart = (event: DragEvent<HTMLElement>, item: GroupListItem): void => {
+  errorHandler.assert(item.id, 'Ingredient unique name not found on dragged element.', 'Ingredient Drag');
+  event.dataTransfer.setData(DATA_TYPE_INGREDIENT, item.id);
+  event.dataTransfer.effectAllowed = 'copy';
+};
+
+const IngredientItemActions = memo<IngredientItemActionsProps>(({ itemId, itemName }): JSX.Element => {
+  const isFavorite = useFavoriteStore((state) => state.favorites.has(itemId));
   const toggleFavorite = useFavoriteStore((state) => state.toggle);
   const addIngredient = useRecipeStore((state) => state.addIngredient);
+
+  const handleToggleFavorite = useCallback((): void => {
+    toggleFavorite(itemId);
+  }, [toggleFavorite, itemId]);
+
+  const handleAddIngredient = useCallback((): void => {
+    addIngredient(itemId);
+  }, [addIngredient, itemId]);
+
+  const starClasses = cn(
+    'list-item-group-actions',
+    isFavorite ? 'text-favorite-fg hover:text-favorite-fg-hover' : 'text-content-tertiary hover:text-favorite-fg',
+  );
+
+  return (
+    <>
+      <TooltipButton
+        icon={<Star size={ICON_SIZES.SM} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={isFavorite ? 0 : 2} />}
+        variant="stealth"
+        className={starClasses}
+        tooltipContent={isFavorite ? `Remove '${itemName}' from favorites` : `Add '${itemName}' to favorites`}
+        tooltipPosition="top"
+        onClick={handleToggleFavorite}
+      />
+      <TooltipButton
+        icon={<Plus size={ICON_SIZES.SM} />}
+        variant="primary"
+        className="list-item-group-actions"
+        tooltipContent={`Add '${itemName}' to Recipe`}
+        tooltipPosition="top"
+        onClick={handleAddIngredient}
+      />
+    </>
+  );
+});
+
+const renderItemActions = (item: GroupListItem): JSX.Element => <IngredientItemActions itemId={item.id} itemName={item.name} />;
+
+export const IngredientPanel = memo((): JSX.Element => {
+  const favorites = useFavoriteStore((state) => state.favorites);
   const removeIngredient = useRecipeStore((state) => state.removeIngredient);
   const disabledCategories = useIngredientStore((state) => state.disabledCategories);
   const disabledIngredients = useIngredientStore((state) => state.disabledIngredients);
@@ -60,54 +118,68 @@ export const IngredientPanel = memo((): JSX.Element => {
     onDrop: handleDropRecipe,
   });
 
-  const allIngredients = useMemo<ReadonlyArray<IngredientProps>>(() => {
-    return ingredientRegistry.getAll();
+  const indexedIngredients = useMemo<ReadonlyArray<IndexedIngredient>>(() => {
+    return ingredientRegistry.getAll().map((item) => ({
+      item,
+      lowerName: item.name.toLowerCase(),
+      lowerDescription: item.description.toLowerCase(),
+      lowerCategory: item.category.toLowerCase(),
+    }));
   }, [registryVersion]);
 
-  const { favoritesList, regularList, visibleIngredientsCount } = useMemo(() => {
-    const favs: IngredientProps[] = [];
-    const regs: IngredientProps[] = [];
+  const { filteredIngredients, visibleIngredientsCount } = useMemo(() => {
+    const lowerQuery = deferredQuery.toLowerCase().trim();
+    const favs: Array<IngredientProps> = [];
+    const grouped = new Map<string, Array<IngredientProps>>();
     let visibleCount = 0;
-    for (const ing of allIngredients) {
-      if (!disabledCategories.has(ing.category) && !disabledIngredients.has(ing.id)) {
-        visibleCount++;
-        if (favorites.has(ing.id)) {
-          favs.push(ing);
-        } else {
-          regs.push(ing);
+
+    for (let i = 0; i < indexedIngredients.length; i++) {
+      const entry = indexedIngredients[i];
+      const { item } = entry;
+
+      if (disabledCategories.has(item.category) || disabledIngredients.has(item.id)) {
+        continue;
+      }
+
+      visibleCount++;
+
+      const isFav = favorites.has(item.id);
+      if (lowerQuery) {
+        const matchesItem = entry.lowerName.includes(lowerQuery) || entry.lowerDescription.includes(lowerQuery);
+        if (!matchesItem && (isFav || !entry.lowerCategory.includes(lowerQuery))) {
+          continue;
         }
       }
-    }
-    return { favoritesList: favs, regularList: regs, visibleIngredientsCount: visibleCount };
-  }, [allIngredients, disabledCategories, disabledIngredients, favorites]);
 
-  const filteredRegular = useMemo(
-    () => groupAndFilterList(regularList, (ingredient) => ingredient.category, deferredQuery),
-    [regularList, deferredQuery],
-  );
+      if (isFav) {
+        favs.push(item);
+        continue;
+      }
 
-  const filteredIngredients = useMemo((): Array<[string, ReadonlyArray<IngredientProps>]> => {
-    if (!deferredQuery.trim()) {
-      return favoritesList.length > 0 ? [[CATEGORY_FAVORITES, favoritesList], ...filteredRegular] : filteredRegular;
-    }
-
-    const searchPredicate = createSearchPredicate(deferredQuery);
-    const filteredFavorites = favoritesList.filter(searchPredicate);
-
-    if (filteredFavorites.length === 0) {
-      return filteredRegular;
+      const categoryItems = grouped.get(item.category);
+      if (categoryItems) {
+        categoryItems.push(item);
+      } else {
+        grouped.set(item.category, [item]);
+      }
     }
 
-    return [[CATEGORY_FAVORITES, filteredFavorites], ...filteredRegular];
-  }, [deferredQuery, favoritesList, filteredRegular]);
+    const regularEntries = [...grouped.entries()].sort(([categoryA], [categoryB]) => compareCategoryNames(categoryA, categoryB));
+    const entries: Array<[string, ReadonlyArray<IngredientProps>]> =
+      favs.length > 0 ? [[CATEGORY_FAVORITES, favs], ...regularEntries] : regularEntries;
 
-  const totalIngredients = allIngredients.length;
+    return { filteredIngredients: entries, visibleIngredientsCount: visibleCount };
+  }, [indexedIngredients, disabledCategories, disabledIngredients, favorites, deferredQuery]);
 
-  const handleItemDragStart = useCallback((event: DragEvent<HTMLElement>, item: GroupListItem): void => {
-    errorHandler.assert(item.id, 'Ingredient unique name not found on dragged element.', 'Ingredient Drag');
-    event.dataTransfer.setData(DATA_TYPE_INGREDIENT, item.id);
-    event.dataTransfer.effectAllowed = 'copy';
-  }, []);
+  const openIngredientModal = useCallback((): void => {
+    openModal({ type: 'ingredient', props: undefined });
+  }, [openModal]);
+
+  const openSettingModal = useCallback((): void => {
+    openModal({ type: 'settings', props: undefined });
+  }, [openModal]);
+
+  const totalIngredients = indexedIngredients.length;
 
   const headerActions = useMemo(
     () => (
@@ -118,7 +190,7 @@ export const IngredientPanel = memo((): JSX.Element => {
           tooltipContent={`Manage Ingredients\n${visibleIngredientsCount} of ${totalIngredients} visible`}
           tooltipDisabled={isIngredientOpen}
           tooltipPosition="bottom"
-          onClick={() => openModal({ type: 'ingredient', props: undefined })}
+          onClick={openIngredientModal}
         />
         <TooltipButton
           icon={<Settings size={ICON_SIZES.SM} />}
@@ -126,43 +198,11 @@ export const IngredientPanel = memo((): JSX.Element => {
           tooltipContent="Settings"
           tooltipDisabled={isSettingOpen}
           tooltipPosition="bottom"
-          onClick={() => openModal({ type: 'settings', props: undefined })}
+          onClick={openSettingModal}
         />
       </>
     ),
-    [isIngredientOpen, isSettingOpen, openModal, totalIngredients, visibleIngredientsCount],
-  );
-
-  const renderItemActions = useCallback(
-    (item: GroupListItem): JSX.Element => {
-      const isFavorite = favorites.has(item.id);
-      const starClasses = cn(
-        'list-item-group-actions',
-        isFavorite ? 'text-favorite-fg hover:text-favorite-fg-hover' : 'text-content-tertiary hover:text-favorite-fg',
-      );
-
-      return (
-        <>
-          <TooltipButton
-            icon={<Star size={ICON_SIZES.SM} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={isFavorite ? 0 : 2} />}
-            variant="stealth"
-            className={starClasses}
-            tooltipContent={isFavorite ? `Remove '${item.name}' from favorites` : `Add '${item.name}' to favorites`}
-            tooltipPosition="top"
-            onClick={() => toggleFavorite(item.id)}
-          />
-          <TooltipButton
-            icon={<Plus size={ICON_SIZES.SM} />}
-            variant="primary"
-            className="list-item-group-actions"
-            tooltipContent={`Add '${item.name}' to Recipe`}
-            tooltipPosition="top"
-            onClick={() => addIngredient(item.id)}
-          />
-        </>
-      );
-    },
-    [addIngredient, favorites, toggleFavorite],
+    [isIngredientOpen, isSettingOpen, openIngredientModal, openSettingModal, totalIngredients, visibleIngredientsCount],
   );
 
   return (

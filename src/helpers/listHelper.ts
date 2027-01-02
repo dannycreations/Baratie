@@ -1,12 +1,8 @@
+const categoryCollator = new Intl.Collator();
+
 export const slugifyId = (value: string): string => value.replace(/\s+/g, '-').toLowerCase();
 
-export const createSearchPredicate = <T extends { readonly name: string; readonly description: string }>(query: string): ((item: T) => boolean) => {
-  const lowerQuery = query.toLowerCase().trim();
-
-  return (item: T): boolean => {
-    return item.name.toLowerCase().includes(lowerQuery) || item.description.toLowerCase().includes(lowerQuery);
-  };
-};
+export const compareCategoryNames = (a: string, b: string): number => categoryCollator.compare(a, b);
 
 export const groupAndFilterList = <
   T extends {
@@ -20,17 +16,22 @@ export const groupAndFilterList = <
 ): Array<[string, Array<T>]> => {
   const lowerQuery = query.toLowerCase().trim();
   const grouped = new Map<string, Array<T>>();
+  const categoryMatches = lowerQuery ? new Map<string, boolean>() : null;
 
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     const category = getCategory(item);
 
-    if (
-      lowerQuery &&
-      !category.toLowerCase().includes(lowerQuery) &&
-      !item.name.toLowerCase().includes(lowerQuery) &&
-      !item.description.toLowerCase().includes(lowerQuery)
-    ) {
-      continue;
+    if (categoryMatches) {
+      let isCategoryMatch = categoryMatches.get(category);
+      if (isCategoryMatch === undefined) {
+        isCategoryMatch = category.toLowerCase().includes(lowerQuery);
+        categoryMatches.set(category, isCategoryMatch);
+      }
+
+      if (!isCategoryMatch && !item.name.toLowerCase().includes(lowerQuery) && !item.description.toLowerCase().includes(lowerQuery)) {
+        continue;
+      }
     }
 
     const categoryItems = grouped.get(category);
@@ -41,5 +42,5 @@ export const groupAndFilterList = <
     }
   }
 
-  return [...grouped.entries()].sort(([categoryA], [categoryB]) => categoryA.localeCompare(categoryB));
+  return [...grouped.entries()].sort(([categoryA], [categoryB]) => categoryCollator.compare(categoryA, categoryB));
 };

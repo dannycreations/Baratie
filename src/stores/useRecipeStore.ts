@@ -15,9 +15,9 @@ import type { IngredientItem, SpiceValue } from '../core/IngredientRegistry';
 
 interface RecipeState {
   readonly activeRecipeId: string | null;
-  readonly editingIds: Set<string>;
+  readonly editingIds: ReadonlySet<string>;
   readonly ingredients: ReadonlyArray<IngredientItem>;
-  readonly pausedIngredientIds: Set<string>;
+  readonly pausedIngredientIds: ReadonlySet<string>;
   readonly addIngredient: (ingredientId: string, initialSpices?: Readonly<Record<string, unknown>>) => void;
   readonly clearEditingIds: () => void;
   readonly clearRecipe: () => void;
@@ -99,14 +99,16 @@ export const useRecipeStore = create<RecipeState>()(
 
           let nextEditingIds = state.editingIds;
           if (state.editingIds.has(id)) {
-            nextEditingIds = new Set(state.editingIds);
-            nextEditingIds.delete(id);
+            const next = new Set(state.editingIds);
+            next.delete(id);
+            nextEditingIds = next;
           }
 
           let nextPausedIds = state.pausedIngredientIds;
           if (state.pausedIngredientIds.has(id)) {
-            nextPausedIds = new Set(state.pausedIngredientIds);
-            nextPausedIds.delete(id);
+            const next = new Set(state.pausedIngredientIds);
+            next.delete(id);
+            nextPausedIds = next;
           }
 
           return {
@@ -217,10 +219,11 @@ useIngredientStore.subscribe(
 persistStore(useRecipeStore, {
   key: STORAGE_RECIPE,
   context: 'Current Recipe',
-  pick: (state) => ({
+  pick: (state) => state,
+  equalityFn: (a, b) => a.activeRecipeId === b.activeRecipeId && isArrayEqual(a.ingredients, b.ingredients),
+  serialize: (state) => ({
     ingredients: state.ingredients,
     activeRecipeId: state.activeRecipeId,
   }),
-  equalityFn: (a, b) => a.activeRecipeId === b.activeRecipeId && isArrayEqual(a.ingredients, b.ingredients),
   shouldPersist: () => useSettingStore.getState().persistRecipe,
 });

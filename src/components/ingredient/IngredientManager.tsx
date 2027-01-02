@@ -21,9 +21,11 @@ const stopPropagation = (event: MouseEvent<HTMLElement>): void => {
   event.stopPropagation();
 };
 
-export const IngredientManager = memo((): JSX.Element => {
-  const isModalOpen = useModalStore((state) => state.currentModal?.type === 'ingredient');
-  const closeModal = useModalStore((state) => state.closeModal);
+interface IngredientManagerContentProps {
+  readonly isModalOpen: boolean;
+}
+
+const IngredientManagerContent = memo<IngredientManagerContentProps>(({ isModalOpen }): JSX.Element => {
   const disabledCategories = useIngredientStore((state) => state.disabledCategories);
   const disabledIngredients = useIngredientStore((state) => state.disabledIngredients);
   const toggleCategory = useIngredientStore((state) => state.toggleCategory);
@@ -33,7 +35,6 @@ export const IngredientManager = memo((): JSX.Element => {
   const { query, deferredQuery, onQueryChange, onClear } = useSearch();
 
   const searchRef = useRef<HTMLInputElement>(null);
-
   useAutoFocus(searchRef, isModalOpen);
 
   const allIngredients = useMemo<ReadonlyArray<IngredientProps>>(() => {
@@ -95,31 +96,38 @@ export const IngredientManager = memo((): JSX.Element => {
     [disabledCategories, disabledIngredients],
   );
 
-  const content = (
-    <GroupListLayout
-      itemsByCategory={filteredList}
-      query={deferredQuery}
-      isItemDisabled={isItemDisabled}
-      renderHeader={renderHeader}
-      renderItemPrefix={renderItemPrefix}
-    />
+  return (
+    <div className="flex-col-gap-2 h-full">
+      <StringInput
+        id="ingredient-manager-search"
+        type="search"
+        showClearButton
+        inputRef={searchRef}
+        value={query}
+        placeholder="Search Ingredients..."
+        onChange={onQueryChange}
+        onClear={onClear}
+      />
+      <ScrollArea className="flex-1-overflow-auto">
+        <GroupListLayout
+          itemsByCategory={filteredList}
+          query={deferredQuery}
+          isItemDisabled={isItemDisabled}
+          renderHeader={renderHeader}
+          renderItemPrefix={renderItemPrefix}
+        />
+      </ScrollArea>
+    </div>
   );
+});
+
+export const IngredientManager = memo((): JSX.Element => {
+  const isModalOpen = useModalStore((state) => state.currentModal?.type === 'ingredient');
+  const closeModal = useModalStore((state) => state.closeModal);
 
   return (
     <Modal isOpen={isModalOpen} size="lg" title="Manage Ingredients" onClose={closeModal}>
-      <div className="flex-col-gap-2 h-full">
-        <StringInput
-          id="ingredient-manager-search"
-          type="search"
-          showClearButton
-          inputRef={searchRef}
-          value={query}
-          placeholder="Search Ingredients..."
-          onChange={onQueryChange}
-          onClear={onClear}
-        />
-        <ScrollArea className="flex-1-overflow-auto">{content}</ScrollArea>
-      </div>
+      <IngredientManagerContent isModalOpen={isModalOpen} />
     </Modal>
   );
 });

@@ -69,6 +69,8 @@ export const SettingPanel = memo((): JSX.Element => {
     setActiveTab(tab);
   }, []);
 
+  const activeTabConfig = SETTING_TABS.find((tab) => tab.id === activeTab) ?? SETTING_TABS[0];
+
   return (
     <>
       <Modal isOpen={isModalOpen} size="xl" title="Settings" onClose={closeModal}>
@@ -80,18 +82,10 @@ export const SettingPanel = memo((): JSX.Element => {
           ))}
         </nav>
         <div className="tab-content-wrapper">
-          {SETTING_TABS.map((tab) => (
-            <div
-              key={tab.id}
-              className={cn(
-                activeTab === tab.id ? 'tab-panel' : 'tab-panel-hidden',
-                tab.id === 'extensions' ? 'overflow-hidden' : 'flex-1-overflow-auto',
-              )}
-            >
-              <p className="text-description-small text-content-tertiary mb-1">{tab.description}</p>
-              <div className="tab-content-container">{tab.component}</div>
-            </div>
-          ))}
+          <div className={cn('tab-panel', activeTabConfig.id === 'extensions' ? 'overflow-hidden' : 'flex-1-overflow-auto')}>
+            <p className="text-description-small text-content-tertiary mb-1">{activeTabConfig.description}</p>
+            <div className="tab-content-container">{activeTabConfig.component}</div>
+          </div>
         </div>
       </Modal>
       <ExtensionManager />

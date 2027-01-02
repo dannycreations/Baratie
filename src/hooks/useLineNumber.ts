@@ -141,7 +141,7 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
       const xPadding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
       const contentWidth = textarea.clientWidth - xPadding;
       const parsedLineHeight = parseFloat(styles.lineHeight);
-      const lineHeight = Number.isNaN(parsedLineHeight) ? 24 : parsedLineHeight;
+      const lineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : 24;
       const clientHeight = textarea.clientHeight;
 
       setMetrics((prev) => {
@@ -186,12 +186,7 @@ export const useLineNumber = ({ textareaRef, value, showLineNumbers, scrollTop }
     }
 
     const { lineHeight, clientHeight } = metrics;
-    const totalVisualLines = visualLinePrefixSum.length > 0 ? visualLinePrefixSum[visualLinePrefixSum.length - 1] : 0;
-
-    if (totalVisualLines === 0) {
-      return { lineHeight, paddingTop: 0, paddingBottom: 0, visibleItems: [{ key: 0, number: 1 }] };
-    }
-
+    const totalVisualLines = visualLinePrefixSum[visualLinePrefixSum.length - 1];
     const startIndex = Math.max(0, Math.floor(scrollTop / lineHeight) - OVERSCAN_LINES);
     const endIndex = Math.min(totalVisualLines, Math.ceil((scrollTop + clientHeight) / lineHeight) + OVERSCAN_LINES);
 

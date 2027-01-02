@@ -1,4 +1,5 @@
 import './styles.css';
+import '../stores/useThemeStore';
 
 import { cn } from 'cn';
 import { StrictMode, useEffect } from 'react';
@@ -18,7 +19,6 @@ import { internalIngredients } from '../ingredients';
 import { useDragMoveStore } from '../stores/useDragMoveStore';
 import { useExtensionStore } from '../stores/useExtensionStore';
 import { useTaskStore } from '../stores/useTaskStore';
-import { useThemeStore } from '../stores/useThemeStore';
 import { isString } from '../utilities/objectUtil';
 import { errorHandler, ingredientRegistry, kitchen, taskRegistry } from './container';
 
@@ -32,14 +32,7 @@ export interface BaratieOptions {
 
 const Baratie = (): JSX.Element => {
   const isAppReady = useTaskStore((state) => state.isInitialized);
-  const theme = useThemeStore((state) => state.id);
   const isDragging = useDragMoveStore((state) => !!state.draggedItemId);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(theme);
-  }, [theme]);
 
   useEffect(() => {
     document.body.classList.toggle('grabbing', isDragging);

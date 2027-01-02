@@ -77,8 +77,8 @@ const ExtensionItemStatus = memo<ExtensionItemStatusProps>(({ status, errors }):
 export const ExtensionItem = memo<ExtensionItemProps>(({ id, displayName, status, errors, isLoading, onRefresh, onRemove }): JSX.Element => {
   const { isCopied, copy } = useCopyAction();
 
-  const handleCopyId = useCallback(async (): Promise<void> => {
-    await copy(id);
+  const handleCopyId = useCallback((): void => {
+    void copy(id);
   }, [copy, id]);
 
   const handleConfirmDelete = useCallback((): void => {

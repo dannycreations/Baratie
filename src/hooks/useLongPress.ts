@@ -12,6 +12,7 @@ interface LongPressHandlers {
   readonly onMouseLeave: () => void;
   readonly onTouchStart: () => void;
   readonly onTouchEnd: () => void;
+  readonly onTouchCancel: () => void;
 }
 
 export const useLongPress = (callback: () => void, { delay = 300, onStart, onEnd }: LongPressOptions = {}): LongPressHandlers => {
@@ -79,5 +80,6 @@ export const useLongPress = (callback: () => void, { delay = 300, onStart, onEnd
     onMouseLeave: endPress,
     onTouchStart: start,
     onTouchEnd: endPress,
+    onTouchCancel: endPress,
   };
 };

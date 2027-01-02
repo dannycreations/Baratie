@@ -37,6 +37,8 @@ export const RecipePanel = memo((): JSX.Element => {
   const prevIngredientsCount = useRef(ingredients.length);
   const listRef = useRef<HTMLUListElement>(null);
 
+  const isEmpty = ingredients.length === 0;
+
   const handleDropIngredient = useCallback(
     (ingredientId: string): void => {
       if (ingredientId) {
@@ -89,7 +91,7 @@ export const RecipePanel = memo((): JSX.Element => {
         <TooltipButton
           icon={<Save size={ICON_SIZES.SM} />}
           variant="stealth"
-          disabled={ingredients.length === 0}
+          disabled={isEmpty}
           tooltipContent="Save to Cookbook"
           tooltipDisabled={isCookbookOpen}
           tooltipPosition="bottom"
@@ -111,10 +113,10 @@ export const RecipePanel = memo((): JSX.Element => {
           tooltipPosition="bottom"
           onClick={() => kitchen.toggleAutoCook()}
         />
-        <ConfirmButton actionName="Clear" itemType="Recipe" disabled={ingredients.length === 0} tooltipPosition="bottom" onConfirm={clearRecipe} />
+        <ConfirmButton actionName="Clear" itemType="Recipe" disabled={isEmpty} tooltipPosition="bottom" onConfirm={clearRecipe} />
       </>
     );
-  }, [ingredients.length, isCookbookOpen, isAutoCookEnabled, openCookbook, clearRecipe]);
+  }, [isEmpty, isCookbookOpen, isAutoCookEnabled, openCookbook, clearRecipe]);
 
   const recipeItemHandlers: RecipeItemHandlers = useMemo(
     () => ({

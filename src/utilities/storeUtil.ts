@@ -8,6 +8,7 @@ const PERSIST_DEBOUNCE_MS = 250;
 interface PendingWrite {
   readonly value: unknown;
   readonly context: string;
+  readonly serialize?: (value: unknown) => unknown;
 }
 
 const pendingWrites = new Map<string, PendingWrite>();
@@ -30,14 +31,14 @@ const flushPendingWrites = (): void => {
   if (pendingWrites.size === 0) {
     return;
   }
-  for (const [writeKey, { value, context }] of pendingWrites) {
-    storage.set(writeKey, value, context);
+  for (const [writeKey, { value, context, serialize }] of pendingWrites) {
+    storage.set(writeKey, serialize ? serialize(value) : value, context);
   }
   pendingWrites.clear();
 };
 
-const schedulePersist = (writeKey: string, value: unknown, context: string): void => {
-  pendingWrites.set(writeKey, { value, context });
+const schedulePersist = (writeKey: string, value: unknown, context: string, serialize?: (value: unknown) => unknown): void => {
+  pendingWrites.set(writeKey, { value, context, serialize });
   if (flushTimer !== null) {
     return;
   }
@@ -53,10 +54,11 @@ const schedulePersist = (writeKey: string, value: unknown, context: string): voi
   }
 };
 
-interface PersistOptions<T, P> {
+interface PersistOptions<T, P, S = P> {
   readonly key: string;
   readonly context: string;
   readonly pick: (state: T) => P;
+  readonly serialize?: (selected: P) => S;
   readonly deserialize?: (stored: unknown) => Partial<T> | null;
   readonly onHydrate?: (state: T) => void;
   readonly equalityFn?: (a: P, b: P) => boolean;
@@ -166,14 +168,15 @@ export const createListHandlers = <T extends object, LK extends keyof T, IDK ext
   };
 };
 
-export const persistStore = <T extends object, P>(useStore: UseBoundStore<StoreApi<T>>, options: PersistOptions<T, P>): void => {
-  const { key, context, pick, deserialize, onHydrate, equalityFn = shallowEqual, shouldPersist, autoHydrate } = options;
+export const persistStore = <T extends object, P, S = P>(useStore: UseBoundStore<StoreApi<T>>, options: PersistOptions<T, P, S>): void => {
+  const { key, context, pick, serialize, deserialize, onHydrate, equalityFn = shallowEqual, shouldPersist, autoHydrate } = options;
 
   // Every persisted store is created with the subscribeWithSelector middleware,
   // which widens subscribe to the (selector, listener) form used below.
   const subscribeSelection = useStore.subscribe as unknown as (selector: (state: T) => P, listener: (selected: P, previous: P) => void) => () => void;
 
   let isHydrating = false;
+  const serializeFn = serialize as ((value: unknown) => unknown) | undefined;
 
   subscribeSelection(pick, (selectedState, previousSelectedState) => {
     if (isHydrating || equalityFn(selectedState, previousSelectedState)) {
@@ -184,7 +187,7 @@ export const persistStore = <T extends object, P>(useStore: UseBoundStore<StoreA
       return;
     }
 
-    schedulePersist(key, selectedState, context);
+    schedulePersist(key, selectedState, context, serializeFn);
   });
 
   if (autoHydrate) {

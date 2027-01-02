@@ -67,8 +67,13 @@ export class Logger {
     }
 
     const prefix = `[${LOG_LEVEL_NAMES[level] ?? 'UNKNOWN'}]`;
-    const data = args.map((arg) => objectStringify(arg));
+    const consoleMethod = getConsoleMethod(level);
 
-    getConsoleMethod(level)(prefix, message, ...data);
+    if (args.length === 0) {
+      consoleMethod(prefix, message);
+      return;
+    }
+
+    consoleMethod(prefix, message, ...args.map((arg) => objectStringify(arg)));
   }
 }
